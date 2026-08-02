@@ -7,13 +7,24 @@ public static class MidiFileData
 {
     public static MidiFile MidiFile;
     public static string FileName = "No midi file opened";
+    public static string FilePath = string.Empty;
     public static TempoMap TempoMap;
-    public static IEnumerable<Note> Notes;
+    public static IReadOnlyList<Note> Notes = [];
+
+    /// <summary>
+    /// Track chunk each entry of <see cref="Notes"/> came from, same indexing. Piano files usually
+    /// carry one hand per track, which is the best hand-split hint a file offers.
+    /// </summary>
+    public static IReadOnlyList<int> NoteTracks = [];
 
     public static void ReleaseMidiFile()
     {
         MidiFile = null;
         FileName = "No midi file opened";
+        FilePath = string.Empty;
         TempoMap = null;
+        Notes = [];
+        NoteTracks = [];
+        MidiChannels.Reset();
     }
 }

@@ -6,6 +6,11 @@ public static class NoteCallback
 {
     public static NotePlaybackData HandMutingNoteCallback(NotePlaybackData rawNoteData, long rawTime, long rawLength, TimeSpan playbackTime)
     {
+        if (MidiChannels.IsMuted(rawNoteData.Channel))
+        {
+            return null!;
+        }
+
         // Rebuild the same composite key as before
         var key = $"{rawNoteData.NoteNumber}_{rawTime}";
 

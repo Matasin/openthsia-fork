@@ -10,9 +10,14 @@ public static class MidiEditing
         LeftRightData.S_IsRightNote[noteIndex] = isRightHand;
     }
 
+    private static string HandsDataFilePath =>
+        Path.Combine(ProgramData.HandsDataPath, MidiFileData.FileName.Replace(".mid", string.Empty) + ".xml");
+
+    public static bool HasSavedData() => File.Exists(HandsDataFilePath);
+
     public static void ReadData()
     {
-        string filePath = Path.Combine(ProgramData.HandsDataPath, MidiFileData.FileName.Replace(".mid", string.Empty) + ".xml");
+        string filePath = HandsDataFilePath;
         if (!File.Exists(filePath))
             return;
 
@@ -22,7 +27,12 @@ public static class MidiEditing
             {
                 XmlSerializer xmlSerializer = new(typeof(LeftRightData));
                 LeftRightData leftRightData = (LeftRightData)xmlSerializer.Deserialize(fileStream);
-                LeftRightData.S_IsRightNote = leftRightData.IsRightNote;
+
+                // A file edited since the hands data was saved would desync every note index.
+                if (leftRightData.IsRightNote.Count == MidiFileData.Notes.Count)
+                {
+                    LeftRightData.S_IsRightNote = leftRightData.IsRightNote;
+                }
             }
         }
         catch (Exception ex)
@@ -33,7 +43,7 @@ public static class MidiEditing
 
     public static void SaveData()
     {
-        string filePath = Path.Combine(ProgramData.HandsDataPath, MidiFileData.FileName.Replace(".mid", string.Empty) + ".xml");
+        string filePath = HandsDataFilePath;
         LeftRightData leftRightData = new()
         {
             IsRightNote = LeftRightData.S_IsRightNote

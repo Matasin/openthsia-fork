@@ -26,6 +26,9 @@ public static class CoreSettings
     private static bool _fpsCounter;
     public static ref bool FpsCounter => ref _fpsCounter;
 
+    private static bool _autoHandSplit = true;
+    public static ref bool AutoHandSplit => ref _autoHandSplit;
+
     private static int _noteRoundness = 7;
     public static ref int NoteRoundness => ref _noteRoundness;
 
@@ -93,6 +96,11 @@ public static class CoreSettings
     public static void SetFpsCounter(bool onoff)
     {
         _fpsCounter = onoff;
+    }
+
+    public static void SetAutoHandSplit(bool onoff)
+    {
+        _autoHandSplit = onoff;
     }
 
     public static void SetNoteRoundness(int value)

@@ -22,6 +22,10 @@ public class SettingsData
     public bool FpsCounter;
     public int NoteRoundness;
 
+    // Defaults matter here: a settings file written by an older build simply leaves them alone.
+    public bool AutoHandSplit = true;
+    public List<string> RecentMidiFiles = new();
+
     public Themes Theme;
     public Vector4 MainBg;
     public Vector4 R_HandColor;

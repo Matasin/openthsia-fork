@@ -15,7 +15,9 @@ public static class MidiFileHandler
     {
         var midiFile = MidiFile.Read(filePath);
         MidiFileData.FileName = Path.GetFileName(filePath);
+        MidiFileData.FilePath = Path.GetFullPath(filePath);
         LoadMidiFile(midiFile);
+        RecentFilesManager.Add(filePath);
         Program._window.Title = $"Openthesia ({MidiFileData.FileName})";
     }
 
@@ -25,7 +27,18 @@ public static class MidiFileHandler
 
         MidiFileData.MidiFile = midiFile;
         MidiFileData.TempoMap = midiFile.GetTempoMap();
-        MidiFileData.Notes = midiFile.GetNotes();
+
+        /* Built per track instead of MidiFile.GetNotes() so every note keeps the track it came from;
+           the rest of the app indexes into this exact order. */
+        var tracked = midiFile.GetTrackChunks()
+            .SelectMany((chunk, trackIndex) => chunk.GetNotes().Select(note => (note, trackIndex)))
+            .OrderBy(entry => entry.note.Time)
+            .ThenBy(entry => entry.note.NoteNumber)
+            .ToList();
+
+        MidiFileData.Notes = tracked.Select(entry => entry.note).ToList();
+        MidiFileData.NoteTracks = tracked.Select(entry => entry.trackIndex).ToList();
+        MidiChannels.Analyze(midiFile, MidiFileData.Notes);
 
         if (MidiPlayer.Playback != null)
         {

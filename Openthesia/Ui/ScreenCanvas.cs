@@ -33,6 +33,7 @@ public class ScreenCanvas
     private static bool _rightHandColorPicker;
     private static bool _comboFallSpeed;
     private static bool _comboPlaybackSpeed;
+    private static bool _comboChannels;
     private static bool _comboSoundFont;
     private static bool _comboPlugins;
 
@@ -221,6 +222,12 @@ public class ScreenCanvas
         bool missingNote = false;
         foreach (Note note in notes)
         {
+            if (MidiChannels.IsMuted(note.Channel))
+            {
+                index++;
+                continue;
+            }
+
             var time = (float)note.TimeAs<MetricTimeSpan>(MidiFileData.TempoMap).TotalSeconds * FallSpeedVal;
             var length = (float)note.LengthAs<MetricTimeSpan>(MidiFileData.TempoMap).TotalSeconds * FallSpeedVal;
             var col = GetNoteColor(index);
@@ -655,7 +662,7 @@ public class ScreenCanvas
             GetInputs();
 
             var showTopBar = ImGui.IsMouseHoveringRect(Vector2.Zero, new(ImGui.GetIO().DisplaySize.X, 300));
-            if (_comboFallSpeed || _comboPlaybackSpeed || _leftHandColorPicker || _rightHandColorPicker || _comboSoundFont || _comboPlugins)
+            if (_comboFallSpeed || _comboPlaybackSpeed || _comboChannels || _leftHandColorPicker || _rightHandColorPicker || _comboSoundFont || _comboPlugins)
                 showTopBar = true;
 
             if (playMode)
@@ -816,6 +823,20 @@ public class ScreenCanvas
             ImGui.PopFont();
         }
 
+        if (IsEditMode)
+        {
+            // AUTO HAND SPLIT BUTTON
+            ImGui.PushFont(FontController.Font16_Icon16);
+            ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
+            if (ImGui.Button(FontAwesome6.WandMagic, ImGuiUtils.FixedSize(new Vector2(50))))
+            {
+                LeftRightData.S_IsRightNote = HandSplitter.Split(MidiFileData.Notes, MidiFileData.NoteTracks);
+                MidiEditing.SaveData();
+            }
+            ImGui.PopFont();
+            ImGui.SetItemTooltip("Separate the hands automatically again, discarding manual edits");
+        }
+
         // NOTES NOTATION BUTTON
         ImGui.PushFont(FontController.Font16_Icon16);
         ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(160)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
@@ -921,6 +942,78 @@ public class ScreenCanvas
             else
                 _comboPlaybackSpeed = false;
         }
+
+        DrawChannelsDropdown();
+    }
+
+    /// <summary>
+    /// Every channel of a midi file lands on the same synth, so drums and backing instruments have
+    /// to be droppable for an arbitrary file to be practisable.
+    /// </summary>
+    private static void DrawChannelsDropdown()
+    {
+        if (!MidiChannels.HasMultipleChannels)
+            return;
+
+        float offsetY = IsLearningMode ? 110 : 200;
+        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X,
+            CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(offsetY)).Y));
+
+        int total = MidiChannels.Channels.Count;
+        int audible = total - MidiChannels.MutedCount;
+        string label = MidiChannels.MutedCount == 0
+            ? $"{FontAwesome6.Sliders} All tracks"
+            : $"{FontAwesome6.Sliders} {audible}/{total} tracks";
+
+        if (!ImGui.BeginCombo("##Channels", label, ImGuiComboFlags.WidthFitPreview | ImGuiComboFlags.HeightLarge))
+        {
+            _comboChannels = false;
+            return;
+        }
+
+        _comboChannels = true;
+
+        foreach (var channel in MidiChannels.Channels)
+        {
+            bool isAudible = !MidiChannels.IsMuted(channel.Channel);
+            if (ImGui.Checkbox($"{channel.Channel + 1}. {channel.Name}##channel{channel.Channel}", ref isAudible))
+            {
+                MidiChannels.SetMuted(channel.Channel, !isAudible);
+                MidiPlayer.SoundFontEngine?.StopAllNote(0); // a note sounding when its channel goes quiet would hang
+                ReapplyAutoHandSplit();
+            }
+
+            ImGui.SameLine();
+            ImGui.TextDisabled($"{channel.NoteCount} notes");
+            ImGui.SameLine();
+            if (ImGui.SmallButton($"Solo##solo{channel.Channel}"))
+            {
+                MidiChannels.Solo(channel.Channel);
+                MidiPlayer.SoundFontEngine?.StopAllNote(0);
+                ReapplyAutoHandSplit();
+            }
+        }
+
+        ImGui.Separator();
+        if (ImGui.SmallButton("Play all tracks"))
+        {
+            MidiChannels.UnmuteAll();
+            ReapplyAutoHandSplit();
+        }
+
+        ImGui.EndCombo();
+    }
+
+    /// <summary>
+    /// Silencing the drums or the bass changes which voices are left, so the guessed hands are
+    /// worth redoing. Hands the user saved themselves are never touched.
+    /// </summary>
+    private static void ReapplyAutoHandSplit()
+    {
+        if (!CoreSettings.AutoHandSplit || MidiEditing.HasSavedData())
+            return;
+
+        LeftRightData.S_IsRightNote = HandSplitter.Split(MidiFileData.Notes, MidiFileData.NoteTracks);
     }
 
     private static void DrawHandToggleButtons()

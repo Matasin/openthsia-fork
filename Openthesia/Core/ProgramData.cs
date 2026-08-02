@@ -97,6 +97,7 @@ public static class ProgramData
                 }
 
                 MidiPathsManager.LoadValidPaths(storedSettings.MidiPaths);
+                RecentFilesManager.LoadStoredFiles(storedSettings.RecentMidiFiles);
                 SoundFontsPathsManager.LoadValidPaths(storedSettings.SoundFontsPaths);
                 PluginsPathManager.LoadValidInstrumentPath(storedSettings.InstrumentPath);
                 PluginsPathManager.LoadValidEffectsPath(storedSettings.EffectsPath);
@@ -107,6 +108,7 @@ public static class ProgramData
                 CoreSettings.SetKeyPressColorMatch(storedSettings.KeyPressColorMatch);
                 CoreSettings.SetUseVelocityAsNoteOpacity(storedSettings.UseVelocityAsNoteOpacity);
                 CoreSettings.SetFpsCounter(storedSettings.FpsCounter);
+                CoreSettings.SetAutoHandSplit(storedSettings.AutoHandSplit);
                 CoreSettings.SetNoteRoundness(storedSettings.NoteRoundness);
                 ThemeManager.SetTheme(storedSettings.Theme);
                 ThemeManager.MainBgCol = storedSettings.MainBg;
@@ -181,6 +183,8 @@ public static class ProgramData
             UseVelocityAsNoteOpacity = CoreSettings.UseVelocityAsNoteOpacity,
             NoteRoundness = CoreSettings.NoteRoundness,
             FpsCounter = CoreSettings.FpsCounter,
+            AutoHandSplit = CoreSettings.AutoHandSplit,
+            RecentMidiFiles = RecentFilesManager.RecentFiles.ToList(),
             Theme = ThemeManager.Theme,
             MainBg = ThemeManager.MainBgCol,
             R_HandColor = ThemeManager.RightHandCol,

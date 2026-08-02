@@ -2,17 +2,23 @@
 using ImGuiNET;
 using Openthesia.Core;
 using Openthesia.Core.Midi;
+using Openthesia.Core.Platform;
 using Openthesia.Settings;
 using Openthesia.Ui.Helpers;
 using System.Numerics;
-using Openthesia.Core.Platform;
 
 namespace Openthesia.Ui.Windows;
 
 public class MidiBrowserWindow : ImGuiWindow
 {
+    /// <summary>The scanned folders are re-read on this interval instead of once per frame.</summary>
+    private const float RescanIntervalSeconds = 2f;
+
     private string _searchBuffer = string.Empty;
     private bool _alphabeticOrder = true;
+    private float _timeSinceScan = float.MaxValue;
+    private List<string> _midiFiles = new();
+    private List<string> _recentFiles = new();
 
     public MidiBrowserWindow()
     {
@@ -20,28 +26,88 @@ public class MidiBrowserWindow : ImGuiWindow
         _active = false;
     }
 
+    private void RescanIfStale()
+    {
+        _timeSinceScan += _io.DeltaTime;
+        if (_timeSinceScan < RescanIntervalSeconds)
+            return;
+
+        _timeSinceScan = 0;
+
+        _midiFiles = MidiPathsManager.MidiPaths
+            .SelectMany(midiPath => SafeDirectory.GetFiles(midiPath, "*.mid"))
+            .ToList();
+
+        _recentFiles = RecentFilesManager.RecentFiles.Where(File.Exists).ToList();
+    }
+
     private void RenderSearchBar()
     {
-        if (ImGui.BeginChild("Searchbar container", new(_io.DisplaySize.X / 1.2f, 50)))
+        string orderIcon = _alphabeticOrder ? FontAwesome6.ArrowDownAZ : FontAwesome6.ArrowUpAZ;
+        if (ImGui.Button(orderIcon, ImGuiUtils.FixedSize(new Vector2(45, 32))))
         {
-            string orderIcon = _alphabeticOrder ? FontAwesome6.ArrowDownAZ : FontAwesome6.ArrowUpAZ;
-            if (ImGui.Button(orderIcon))
-            {
-                _alphabeticOrder = !_alphabeticOrder;
-            }
-            ImGui.SameLine();
-            ImGui.InputTextWithHint($"Search {FontAwesome6.MagnifyingGlass}", "Search midi file...", ref _searchBuffer, 1000);
-            ImGui.EndChild();
+            _alphabeticOrder = !_alphabeticOrder;
         }
+        ImGui.SetItemTooltip("Sort order");
+
+        ImGui.SameLine();
+        if (ImGui.Button(FontAwesome6.ArrowsRotate, ImGuiUtils.FixedSize(new Vector2(45, 32))))
+        {
+            _timeSinceScan = float.MaxValue;
+        }
+        ImGui.SetItemTooltip("Rescan the folders listed under Settings, Midi paths");
+
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X);
+        ImGui.InputTextWithHint("##search", $"{FontAwesome6.MagnifyingGlass}  Search midi file...", ref _searchBuffer, 1000);
+    }
+
+    /// <summary>Returns true when the row was clicked.</summary>
+    private static bool RenderFileRow(string filePath, string idSuffix)
+    {
+        float rowWidth = ImGui.GetContentRegionAvail().X;
+        string name = Path.GetFileNameWithoutExtension(filePath);
+        string folder = CompactPath(Path.GetDirectoryName(filePath));
+
+        bool clicked = ImGui.Selectable($"{FontAwesome6.Music}   {name}##{idSuffix}");
+
+        float folderWidth = ImGui.CalcTextSize(folder).X;
+        if (folderWidth > 0 && folderWidth < rowWidth / 2)
+        {
+            ImGui.SameLine(rowWidth - folderWidth);
+            ImGui.TextDisabled(folder);
+        }
+
+        return clicked;
+    }
+
+    private static string CompactPath(string path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return string.Empty;
+
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return path.StartsWith(home, StringComparison.Ordinal) ? "~" + path[home.Length..] : path;
+    }
+
+    private static void OpenFile(string filePath)
+    {
+        MidiFileHandler.LoadMidiFile(filePath);
+        /* we start and stop the playback so we can change the time before playing the song,
+           else falling notes and keypresses are mismatched */
+        MidiPlayer.Playback.Start();
+        MidiPlayer.Playback.Stop();
+        WindowsManager.SetWindow(Enums.Windows.ModeSelection);
     }
 
     private void RenderBrowser()
     {
         Drawings.RenderMatrixBackground();
+        RescanIfStale();
 
         // browser theme
         ImGui.PushStyleColor(ImGuiCol.ChildBg, ThemeManager.MainBgCol * 0.8f);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, ImGuiUtils.FixedSize(new Vector2(10)));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, ImGuiUtils.FixedSize(new Vector2(20)));
 
         using (AutoFont font22 = new(FontController.GetFontOfSize(22)))
         {
@@ -53,46 +119,20 @@ public class MidiBrowserWindow : ImGuiWindow
             {
                 ImGui.PopStyleVar(2);
 
-                ImGui.Text($"{FontAwesome6.Folder} MIDI File Browser");
+                ImGui.Text($"{FontAwesome6.Folder}  MIDI File Browser");
                 ImGui.Spacing();
                 RenderSearchBar();
-                ImGui.Separator();
+                ImGui.Dummy(new Vector2(0, 5));
 
+                ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, ImGuiUtils.FixedSize(new Vector2(8, 7)));
                 if (ImGui.BeginChild("Midi file list", ImGui.GetContentRegionAvail()))
                 {
-                    if (ImGui.BeginTable("File Table", 1, ImGuiTableFlags.PadOuterX))
-                    {
-                        ImGui.TableSetupColumn("Name");
-
-                        List<string> midiFiles = new();
-                        foreach (var midiPath in MidiPathsManager.MidiPaths)
-                        {
-                            var files = SafeDirectory.GetFiles(midiPath, "*.mid");
-                            midiFiles.AddRange(files);
-                        }
-                        var sortedFiles = SortFiles(midiFiles);
-                        foreach (var file in sortedFiles)
-                        {
-                            if (!Path.GetFileName(file).ToLower().Contains(_searchBuffer.ToLower()) && _searchBuffer != string.Empty)
-                                continue;
-
-                            ImGui.TableNextRow();
-                            ImGui.TableSetColumnIndex(0);
-                            if (ImGui.Selectable(Path.GetFileName(file)))
-                            {
-                                MidiFileHandler.LoadMidiFile(file);
-                                // we start and stop the playback so we can change the time before playing the song,
-                                // else falling notes and keypresses are mismatched
-                                MidiPlayer.Playback.Start();
-                                MidiPlayer.Playback.Stop();
-                                WindowsManager.SetWindow(Enums.Windows.ModeSelection);
-                            }
-                        }
-
-                        ImGui.EndTable();
-                    }
+                    RenderRecentSection();
+                    RenderAllFilesSection();
                     ImGui.EndChild();
                 }
+                ImGui.PopStyleVar();
+
                 ImGui.EndChild();
             }
 
@@ -101,9 +141,59 @@ public class MidiBrowserWindow : ImGuiWindow
         }
     }
 
+    private void RenderRecentSection()
+    {
+        bool isSearching = _searchBuffer != string.Empty;
+        if (isSearching || _recentFiles.Count == 0)
+            return;
+
+        ImGui.SeparatorText($"{FontAwesome6.ClockRotateLeft}  Recent");
+
+        foreach (var file in _recentFiles)
+        {
+            if (RenderFileRow(file, "recent" + file))
+            {
+                OpenFile(file);
+                return;
+            }
+        }
+
+        ImGui.Dummy(new Vector2(0, 12));
+    }
+
+    private void RenderAllFilesSection()
+    {
+        var files = SortFiles(_midiFiles)
+            .Where(file => _searchBuffer == string.Empty
+                           || Path.GetFileName(file).Contains(_searchBuffer, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        ImGui.SeparatorText($"{FontAwesome6.Folder}  Scanned folders ({files.Count})");
+
+        if (files.Count == 0)
+        {
+            ImGui.Spacing();
+            ImGui.TextDisabled(_midiFiles.Count == 0
+                ? "Nothing found. Add a folder under Settings, Midi paths, or use Open file."
+                : "No midi file matches the search.");
+            return;
+        }
+
+        foreach (var file in files)
+        {
+            if (RenderFileRow(file, "all" + file))
+            {
+                OpenFile(file);
+                return;
+            }
+        }
+    }
+
     private List<string> SortFiles(List<string> midiFiles)
     {
-        return _alphabeticOrder ? midiFiles.OrderBy(path => Path.GetFileName(path)).ToList() : midiFiles.OrderByDescending(path => Path.GetFileName(path)).ToList();
+        return _alphabeticOrder
+            ? midiFiles.OrderBy(path => Path.GetFileName(path)).ToList()
+            : midiFiles.OrderByDescending(path => Path.GetFileName(path)).ToList();
     }
 
     protected override void OnImGui()

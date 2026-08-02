@@ -546,6 +546,7 @@ public class SettingsWindow : ImGuiWindow
 
         ImGui.Dummy(new(50));
 
+#if OT_WINDOWS
         // VIDEO RECORDING
         ImGui.Text($"VIDEO RECORDING {FontAwesome6.Video}");
         ImGui.Spacing();
@@ -594,6 +595,18 @@ public class SettingsWindow : ImGuiWindow
                 SetVideoRecDestFolder(dlg.ResultPath);
             }
         }
+
+#endif
+        ImGui.Dummy(new(50));
+
+        // PLAYBACK
+        ImGui.Text($"PLAYBACK {FontAwesome6.Hands}");
+        ImGui.Spacing();
+
+        ImGui.Checkbox("Auto hand separation", ref AutoHandSplit);
+        Drawings.Tooltip("Guesses the left and right hand when a midi file is opened, using its two " +
+            "voices when it has them and the note register otherwise.\n" +
+            "Hands you edit yourself are saved per file and always take priority.");
 
         ImGui.Dummy(new(50));
 

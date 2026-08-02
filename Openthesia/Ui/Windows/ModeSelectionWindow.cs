@@ -106,12 +106,11 @@ public class ModeSelectionWindow : ImGuiWindow
         ScreenCanvasControls.SetLearningMode(learningMode);
         ScreenCanvasControls.SetEditMode(editMode);
         
-        LeftRightData.S_IsRightNote.Clear();
-        foreach (var note in MidiFileData.Notes)
-        {
-            LeftRightData.S_IsRightNote.Add(true);
-        }
-        MidiEditing.ReadData();
+        LeftRightData.S_IsRightNote = CoreSettings.AutoHandSplit
+            ? HandSplitter.Split(MidiFileData.Notes, MidiFileData.NoteTracks)
+            : Enumerable.Repeat(true, MidiFileData.Notes.Count).ToList();
+
+        MidiEditing.ReadData(); // a hands file the user saved overrides the guess
 
         // Map each note (possibly multiple at the same time/number) to its indices in the MIDI file
         LeftRightData.S_NoteIndexMap = new Dictionary<string, List<int>>();
