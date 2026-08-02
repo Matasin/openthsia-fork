@@ -93,3 +93,13 @@ codesign --verify --deep --strict "$APP"
 codesign -dv "$APP" 2>&1 | sed -n '1,6p'
 
 echo "==> Built $APP"
+
+# Spotlight only lists apps Launch Services knows about, which in practice means /Applications.
+if [[ "${1:-}" == "--install" ]]; then
+  echo "==> Installing to /Applications"
+  rm -rf /Applications/Openthesia.app
+  cp -R "$APP" /Applications/
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+    -f /Applications/Openthesia.app
+  echo "==> Installed /Applications/Openthesia.app"
+fi
