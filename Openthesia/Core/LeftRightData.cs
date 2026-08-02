@@ -10,6 +10,13 @@ public class LeftRightData
     [XmlIgnore]
     public static Dictionary<string, List<int>> S_NoteIndexMap = new();
 
+    /// <summary>Finger 1 to 5 per note, 0 when none was chosen.</summary>
+    [XmlIgnore]
+    public static List<int> S_Fingers = new();
+
     [XmlArray("IsRightNote"), XmlArrayItem(typeof(bool))]
     public List<bool> IsRightNote = new();
+
+    [XmlArray("Fingers"), XmlArrayItem(typeof(int))]
+    public List<int> Fingers = new();
 }

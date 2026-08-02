@@ -17,6 +17,9 @@ public static class MidiFileData
     /// </summary>
     public static IReadOnlyList<int> NoteTracks = [];
 
+    /// <summary>Seconds at which the piece changes character, for the marks on the progress bar.</summary>
+    public static IReadOnlyList<double> SectionTimes = [];
+
     public static void ReleaseMidiFile()
     {
         MidiFile = null;
@@ -25,6 +28,7 @@ public static class MidiFileData
         TempoMap = null;
         Notes = [];
         NoteTracks = [];
+        SectionTimes = [];
         MidiChannels.Reset();
     }
 }

@@ -86,6 +86,18 @@ public static class IOHandle
         MidiPlayer.SoundFontEngine?.PlayNote(channel, noteNumber, velocity);
         PressedKeys.Add(noteNumber);
         _spentKeys.Remove(noteNumber); // a fresh strike, whatever the key answered before
+
+        if (ScreenCanvasControls.IsLearningMode)
+        {
+            if (ScreenCanvas.IsKeyAskedFor(noteNumber))
+            {
+                PracticeStats.CountCorrect();
+            }
+            else
+            {
+                PracticeStats.CountWrong();
+            }
+        }
     }
 
     private static void OnKeyReleased(int channel, SevenBitNumber noteNumber)

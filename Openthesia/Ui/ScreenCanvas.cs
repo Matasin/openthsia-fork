@@ -410,6 +410,8 @@ public class ScreenCanvas
                                     $"\nNumber: {note.NoteNumber}\nRight Hand: {LeftRightData.S_IsRightNote[index]}");
                             }
 
+                            HandleFingerInput(index);
+
                             if (ImGui.IsMouseDown(ImGuiMouseButton.Left) && !_isRectMode)
                             {
                                 // set left
@@ -434,6 +436,8 @@ public class ScreenCanvas
                                 Drawings.NoteTooltip($"Note: {note.NoteName}\nOctave: {note.Octave}\nVelocity: {note.Velocity}" +
                                     $"\nNumber: {note.NoteNumber}\nRight Hand: {LeftRightData.S_IsRightNote[index]}");
                             }
+
+                            HandleFingerInput(index);
 
                             if (ImGui.IsMouseDown(ImGuiMouseButton.Left) && !_isRectMode)
                             {
@@ -500,6 +504,13 @@ public class ScreenCanvas
                       new(PianoRenderer.P.X + PianoRenderer.BlackNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width * 5 / 4, py2),
                       GetSharpColor(index), CoreSettings.NoteRoundness, ImDrawFlags.RoundCornersAll);
 
+                if (MidiEditing.GetFinger(index) > 0)
+                {
+                    DrawFingerLabel(drawList, index,
+                        PianoRenderer.P.X + PianoRenderer.BlackNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width,
+                        py1, py2);
+                }
+
                 if (ShowTextNotes)
                 {
                     ImGui.PushFont(FontController.Font16_Icon12);
@@ -551,6 +562,13 @@ public class ScreenCanvas
                 drawList.AddRectFilled(new(PianoRenderer.P.X + PianoRenderer.WhiteNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width, py1),
                     new(PianoRenderer.P.X + PianoRenderer.WhiteNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width, py2),
                     ImGui.GetColorU32(col), CoreSettings.NoteRoundness, ImDrawFlags.RoundCornersAll);
+
+                if (MidiEditing.GetFinger(index) > 0)
+                {
+                    DrawFingerLabel(drawList, index,
+                        PianoRenderer.P.X + PianoRenderer.WhiteNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width / 2,
+                        py1, py2);
+                }
 
                 if (ShowTextNotes)
                 {
@@ -751,6 +769,28 @@ public class ScreenCanvas
         }
     }
 
+    /// <summary>
+    /// Ticks where the piece changes character, so a section can be found without scrubbing for it.
+    /// </summary>
+    private static void DrawSectionMarks(float barHeight)
+    {
+        if (MidiFileData.SectionTimes.Count == 0)
+            return;
+
+        float duration = (float)MidiFileData.MidiFile.GetDuration<MetricTimeSpan>().TotalSeconds;
+        if (duration <= 0)
+            return;
+
+        var drawList = ImGui.GetWindowDrawList();
+        uint markColor = ImGui.GetColorU32(new Vector4(1, 1, 1, 0.45f));
+
+        foreach (var seconds in MidiFileData.SectionTimes)
+        {
+            float x = (float)(seconds / duration) * ImGui.GetIO().DisplaySize.X;
+            drawList.AddRectFilled(new Vector2(x - 1, 0), new Vector2(x + 1, barHeight), markColor);
+        }
+    }
+
     private static void DrawProgressBar()
     {
         ImGui.SetNextItemWidth(ImGui.GetIO().DisplaySize.X);
@@ -787,6 +827,8 @@ public class ScreenCanvas
         var pBarWidth = ImGui.GetIO().DisplaySize.X * playbackPercentage / 100;
         var v3 = new Vector3(ThemeManager.RightHandCol.X, ThemeManager.RightHandCol.Y, ThemeManager.RightHandCol.Z);
         ImGui.GetWindowDrawList().AddRectFilled(Vector2.Zero, new Vector2(pBarWidth, pBarHeight), ImGui.GetColorU32(new Vector4(v3, 0.2f)));
+
+        DrawSectionMarks(pBarHeight);
 
         ImGuiTheme.Style.Colors[(int)ImGuiCol.FrameBg] = oldFrameBg;
         ImGuiTheme.Style.Colors[(int)ImGuiCol.FrameBgHovered] = oldFrameBgHovered;
@@ -946,7 +988,7 @@ public class ScreenCanvas
 
         // MUTE BUTTON
         ImGui.PushFont(FontController.Font16_Icon16);
-        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(160)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(110)).Y));
+        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(280)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
         var muteIcon = CoreSettings.MutedOutput ? FontAwesome6.VolumeXmark : FontAwesome6.VolumeHigh;
         if (ImGui.Button(muteIcon, ImGuiUtils.FixedSize(new Vector2(50))))
         {
@@ -1044,6 +1086,57 @@ public class ScreenCanvas
             MidiPlayer.Playback.Speed = MathF.Round(speed / PlaybackSpeedStep) * PlaybackSpeedStep;
         }
         Drawings.Tooltip("Tempo of the piece while practising");
+
+        DrawAccuracy();
+    }
+
+    /// <summary>How the run is going: notes struck when asked, against notes struck when not.</summary>
+    private static void DrawFingerLabel(ImDrawListPtr drawList, int index, float centerX, float py1, float py2)
+    {
+        string finger = MidiEditing.GetFinger(index).ToString();
+        ImGui.PushFont(FontController.Font16_Icon12);
+        var size = ImGui.CalcTextSize(finger);
+        var pos = new Vector2(centerX - size.X / 2, (py1 + py2) / 2 - size.Y / 2);
+        drawList.AddText(pos + new Vector2(1), ImGui.GetColorU32(new Vector4(0, 0, 0, 1)), finger);
+        drawList.AddText(pos, ImGui.GetColorU32(Vector4.One), finger);
+        ImGui.PopFont();
+    }
+
+    /// <summary>Digits 1 to 5 set a fingering on the hovered note, 0 clears it.</summary>
+    private static void HandleFingerInput(int index)
+    {
+        for (int finger = 1; finger <= 5; finger++)
+        {
+            if (ImGui.IsKeyPressed((ImGuiKey)((int)ImGuiKey._1 + finger - 1), false))
+            {
+                MidiEditing.SetFinger(index, finger);
+                MidiEditing.SaveData();
+            }
+        }
+
+        if (ImGui.IsKeyPressed(ImGuiKey._0, false) || ImGui.IsKeyPressed(ImGuiKey.Backspace, false))
+        {
+            MidiEditing.SetFinger(index, 0);
+            MidiEditing.SaveData();
+        }
+    }
+
+    private static void DrawAccuracy()
+    {
+        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X,
+            CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(200)).Y));
+
+        int total = PracticeStats.TotalNotes;
+        float accuracy = PracticeStats.Accuracy;
+        var barColor = accuracy >= 0.95f ? ThemeManager.RightHandCol
+            : accuracy >= 0.8f ? new Vector4(0.95f, 0.75f, 0.2f, 1f)
+            : ThemeManager.LeftHandCol;
+
+        ImGui.PushStyleColor(ImGuiCol.PlotHistogram, barColor);
+        ImGui.ProgressBar(total == 0 ? 0f : accuracy, ImGuiUtils.FixedSize(new Vector2(180, 22)),
+            total == 0 ? "no notes yet" : $"{accuracy * 100:0}%  ·  {PracticeStats.WrongNotes} wrong");
+        ImGui.PopStyleColor();
+        Drawings.Tooltip("Notes struck when Openthesia asked for them, against notes struck when it did not");
     }
 
     /// <summary>

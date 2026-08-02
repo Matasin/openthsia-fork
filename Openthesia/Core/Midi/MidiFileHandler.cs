@@ -41,6 +41,11 @@ public static class MidiFileHandler
         MidiFileData.NoteTracks = tracked.Select(entry => entry.trackIndex).ToList();
         MidiChannels.Analyze(midiFile, MidiFileData.Notes);
 
+        var practicePart = MidiFileData.Notes
+            .Where(note => MidiChannels.IsPractice(note.Channel))
+            .ToList();
+        MidiFileData.SectionTimes = SectionDetector.Detect(midiFile, practicePart, MidiFileData.TempoMap);
+
         if (MidiPlayer.Playback != null)
         {
             MidiPlayer.Playback.Stop();

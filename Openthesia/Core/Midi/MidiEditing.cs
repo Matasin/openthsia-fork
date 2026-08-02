@@ -10,6 +10,30 @@ public static class MidiEditing
         LeftRightData.S_IsRightNote[noteIndex] = isRightHand;
     }
 
+    public static void SetFinger(int noteIndex, int finger)
+    {
+        EnsureFingers();
+        LeftRightData.S_Fingers[noteIndex] = finger;
+    }
+
+    public static int GetFinger(int noteIndex)
+    {
+        var fingers = LeftRightData.S_Fingers;
+        return noteIndex >= 0 && noteIndex < fingers.Count ? fingers[noteIndex] : 0;
+    }
+
+    /// <summary>Fingerings are optional, so the list is grown to match the file when first used.</summary>
+    public static void EnsureFingers()
+    {
+        int expected = MidiFileData.Notes.Count;
+        if (LeftRightData.S_Fingers.Count == expected)
+        {
+            return;
+        }
+
+        LeftRightData.S_Fingers = Enumerable.Repeat(0, expected).ToList();
+    }
+
     private static string HandsDataFilePath =>
         Path.Combine(ProgramData.HandsDataPath, MidiFileData.FileName.Replace(".mid", string.Empty) + ".xml");
 
@@ -33,6 +57,15 @@ public static class MidiEditing
                 {
                     LeftRightData.S_IsRightNote = leftRightData.IsRightNote;
                 }
+
+                if (leftRightData.Fingers.Count == MidiFileData.Notes.Count)
+                {
+                    LeftRightData.S_Fingers = leftRightData.Fingers;
+                }
+                else
+                {
+                    EnsureFingers();
+                }
             }
         }
         catch (Exception ex)
@@ -44,9 +77,11 @@ public static class MidiEditing
     public static void SaveData()
     {
         string filePath = HandsDataFilePath;
+        EnsureFingers();
         LeftRightData leftRightData = new()
         {
-            IsRightNote = LeftRightData.S_IsRightNote
+            IsRightNote = LeftRightData.S_IsRightNote,
+            Fingers = LeftRightData.S_Fingers
         };
 
         try

@@ -14,5 +14,6 @@
     <Compile Include="../../Openthesia/Core/Midi/HandSplitter.cs" Link="HandSplitter.cs" />
     <Compile Include="../../Openthesia/Core/Midi/MidiChannels.cs" Link="MidiChannels.cs" />
     <Compile Include="../../Openthesia/Core/Midi/GeneralMidi.cs" Link="GeneralMidi.cs" />
+    <Compile Include="../../Openthesia/Core/Midi/SectionDetector.cs" Link="SectionDetector.cs" />
   </ItemGroup>
 </Project>

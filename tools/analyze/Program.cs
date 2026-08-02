@@ -157,3 +157,34 @@ foreach (var g in allOnsets)
         .Select(x => $"{(int)x.Note.NoteNumber}{(x.IsRight ? "R" : "l")}");
     Console.WriteLine($"  {TimeConverter.ConvertTo<MetricTimeSpan>(g.Key, tempoMap),-12} {string.Join(" ", parts)}");
 }
+
+
+Console.WriteLine();
+Console.WriteLine("Structure markers available in this file:");
+var meta = midi.GetTimedEvents().Select(t => t.Event).ToList();
+Console.WriteLine($"  Marker events    : {meta.OfType<MarkerEvent>().Count()}");
+Console.WriteLine($"  Text events      : {meta.OfType<TextEvent>().Count()}");
+Console.WriteLine($"  CuePoint events  : {meta.OfType<CuePointEvent>().Count()}");
+Console.WriteLine($"  Time signatures  : {meta.OfType<TimeSignatureEvent>().Count()} " +
+    string.Join(", ", meta.OfType<TimeSignatureEvent>().Select(t => $"{t.Numerator}/{1 << t.Denominator}").Distinct()));
+Console.WriteLine($"  Tempo changes    : {meta.OfType<SetTempoEvent>().Count()}");
+
+
+Console.WriteLine();
+foreach (var threshold in new[] { 0.8f, 1.0f, 1.2f, 1.5f, 2.0f })
+{
+    var found = Openthesia.Core.Midi.SectionDetector.Detect(midi, piano, tempoMap, threshold);
+    Console.WriteLine($"  {threshold:0.0} sd: {found.Count} sections  " +
+        string.Join(", ", found.Select(t => TimeSpan.FromSeconds(t).ToString(@"m\:ss"))));
+}
+Console.WriteLine($"  bars analysed: {Openthesia.Core.Midi.SectionDetector.LastBarCount}, " +
+    $"peak novelty {(Openthesia.Core.Midi.SectionDetector.LastNovelty.Count > 0 ? Openthesia.Core.Midi.SectionDetector.LastNovelty.Max() : 0):0.000}");
+
+
+var nov = Openthesia.Core.Midi.SectionDetector.LastNovelty;
+Console.WriteLine("  novelty peaks:");
+foreach (var (value, bar) in nov.Select((v, i) => (v, i)).OrderByDescending(x => x.v).Take(6))
+{
+    var t = TimeConverter.ConvertTo<MetricTimeSpan>(bar * 384L * 4, tempoMap);
+    Console.WriteLine($"    bar {bar,3} at {t.Minutes}:{t.Seconds:00}  novelty {value:0.000}");
+}
