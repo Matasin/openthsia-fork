@@ -38,13 +38,17 @@ Openthesia is officially supported on **Windows**.
 However, it appears to be working almost flawlessly on **Linux** using [**Wine**](https://www.winehq.org/)!
 If you're a Linux user and willing to experiment, you may still enjoy the full experience, just keep in mind that it's not officially supported or tested.
 
-| Feature       | Windows | Linux (wine) |
-| ---           | ---     | ---          |
-| MIDI Playback | ✅      | ✅          |
-| MIDI Input/Output Devices | ✅ | ✅ |
-| SoundFonts    | ✅      | ✅ |
-| Video Recording | ✅    | ✖️ |
-| VST Plugins   | ✅      | ✅ (may need further testing) |
+There is also a native **macOS (Apple Silicon)** build: rendering goes through Metal and MIDI
+through CoreMIDI. Video recording and VST2 plugins have no macOS counterpart and are left out
+of that build.
+
+| Feature       | Windows | Linux (wine) | macOS (arm64) |
+| ---           | ---     | ---          | ---           |
+| MIDI Playback | ✅      | ✅          | ✅            |
+| MIDI Input/Output Devices | ✅ | ✅ | ✅        |
+| SoundFonts    | ✅      | ✅          | ✅            |
+| Video Recording | ✅    | ✖️           | ✖️            |
+| VST Plugins   | ✅      | ✅ (may need further testing) | ✖️ |
 
 ## Installation :arrow_down:
 
@@ -56,6 +60,25 @@ Download the latest setup from the [releases](https://github.com/ImAxel0/Openthe
 1. Install [NET6 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/6.0) if not already installed
 2. Clone the repository and build the project with your favorite IDE or tool
 3. If using SoundFonts, run the program once to create the `SoundFonts` folder inside the program build directory then place your .sf2 files under it
+
+### macOS (Apple Silicon)
+
+```sh
+brew install dotnet cmake
+xcodebuild -downloadComponent MetalToolchain   # needed to compile the Metal shaders
+./build-macos.sh                               # produces build/macos/Openthesia.app
+```
+
+The script publishes a self-contained `osx-arm64` build, builds an arm64 SDL2 (the one shipped in
+`Veldrid.SDL2` is x86_64 only), compiles the ImGui Metal shaders, assembles the bundle and ad-hoc
+signs it.
+
+Drop your `.sf2` files into `Openthesia.app/Contents/MacOS/SoundFonts` to get sound; the folder is
+created on first run. A midi file can also be passed on the command line:
+
+```sh
+open -a /path/to/Openthesia.app --args ~/Music/song.mid
+```
 
 ---
 
