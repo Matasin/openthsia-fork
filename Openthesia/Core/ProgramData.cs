@@ -109,6 +109,8 @@ public static class ProgramData
                 CoreSettings.SetUseVelocityAsNoteOpacity(storedSettings.UseVelocityAsNoteOpacity);
                 CoreSettings.SetFpsCounter(storedSettings.FpsCounter);
                 CoreSettings.SetAutoHandSplit(storedSettings.AutoHandSplit);
+                CoreSettings.SetRequireHoldingNotes(storedSettings.RequireHoldingNotes);
+                CoreSettings.SetMutedOutput(storedSettings.MutedOutput);
                 CoreSettings.SetNoteRoundness(storedSettings.NoteRoundness);
                 ThemeManager.SetTheme(storedSettings.Theme);
                 ThemeManager.MainBgCol = storedSettings.MainBg;
@@ -184,6 +186,8 @@ public static class ProgramData
             NoteRoundness = CoreSettings.NoteRoundness,
             FpsCounter = CoreSettings.FpsCounter,
             AutoHandSplit = CoreSettings.AutoHandSplit,
+            RequireHoldingNotes = CoreSettings.RequireHoldingNotes,
+            MutedOutput = CoreSettings.MutedOutput,
             RecentMidiFiles = RecentFilesManager.RecentFiles.ToList(),
             Theme = ThemeManager.Theme,
             MainBg = ThemeManager.MainBgCol,

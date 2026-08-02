@@ -15,6 +15,9 @@ public class PianoRenderer
     static uint _whitePressed = ImGui.GetColorU32(ImGuiTheme.HtmlToVec4("#888888"));
     static uint _blackPressed = ImGui.GetColorU32(ImGuiTheme.HtmlToVec4("#555555"));
 
+    /// <summary>A key pressed while practice mode is asking for a different one.</summary>
+    static uint _wrongKey = ImGui.GetColorU32(ImGuiTheme.HtmlToVec4("#E11D48"));
+
     public static float Width;
     public static float Height;
     public static Vector2 P;
@@ -84,7 +87,7 @@ public class PianoRenderer
             if (IOHandle.PressedKeys.Contains(cur_key))
             {
                 var color = CoreSettings.KeyPressColorMatch ? ImGui.GetColorU32(ThemeManager.RightHandCol) : _whitePressed;
-                col = color;
+                col = ScreenCanvas.IsWrongKey(cur_key) ? _wrongKey : color;
             }
 
             var offset = IOHandle.PressedKeys.Contains(cur_key) ? 2 : 0;
@@ -144,7 +147,7 @@ public class PianoRenderer
                 {
                     var v3 = new Vector3(ThemeManager.RightHandCol.X, ThemeManager.RightHandCol.Y, ThemeManager.RightHandCol.Z);
                     var color = CoreSettings.KeyPressColorMatch ? ImGui.GetColorU32(new Vector4(v3, 1)) : _blackPressed;
-                    col = color;
+                    col = ScreenCanvas.IsWrongKey(cur_key) ? _wrongKey : color;
                 }
 
                 var offset = IOHandle.PressedKeys.Contains(cur_key) ? 1 : 0;

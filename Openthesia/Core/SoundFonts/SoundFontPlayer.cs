@@ -62,6 +62,7 @@ public class SoundFontPlayer
 
             _waveOut = AudioOutput.Create(CoreSettings.WaveOutLatency);
             _waveOut.Init(_midiSampleProvider);
+            _waveOut.Volume = CoreSettings.MutedOutput ? 0f : 1f;
             _waveOut.Play();
         }
         else if (AudioDriverManager.AudioDriverType == AudioDriverTypes.ASIO)
@@ -110,6 +111,15 @@ public class SoundFontPlayer
         AudioOutput.SetLatency(_waveOut, newLatency);
         _waveOut.Init(_midiSampleProvider);
         _waveOut.Play();
+    }
+
+    /// <summary>Silences Openthesia without stopping playback, for playing on your own piano.</summary>
+    public void ApplyOutputMute()
+    {
+        if (_waveOut != null)
+        {
+            _waveOut.Volume = CoreSettings.MutedOutput ? 0f : 1f;
+        }
     }
 
     public static void LoadSoundFont(string soundFontPath, int sampleRate = 44100)

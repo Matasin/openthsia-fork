@@ -81,6 +81,14 @@ public class ScreenCanvas
     /// <summary>Everything outside the part being practised: heard, shown faintly, never waited for.</summary>
     private static readonly Vector4 _backingNoteCol = new(0.42f, 0.47f, 0.56f, 0.55f);
 
+    /// <summary>Keys practice mode is waiting for right now, so a wrong key can be shown as wrong.</summary>
+    private static readonly HashSet<int> _keysAskedFor = new();
+
+    public static bool IsKeyAskedFor(int noteNumber) => _keysAskedFor.Contains(noteNumber);
+
+    public static bool IsWrongKey(int noteNumber) =>
+        IsLearningMode && _keysAskedFor.Count > 0 && !_keysAskedFor.Contains(noteNumber);
+
     private static bool IsBackingNote(int index) =>
         !MidiChannels.IsPractice(MidiFileData.Notes[index].Channel);
 
@@ -242,6 +250,7 @@ public class ScreenCanvas
         int index = 0;
         var notes = MidiFileData.Notes;
         bool missingNote = false;
+        _keysAskedFor.Clear();
         foreach (Note note in notes)
         {
             if (MidiChannels.IsMuted(note.Channel))
@@ -294,9 +303,27 @@ public class ScreenCanvas
                     /* One frame's worth on either side of the line. A note is checked at most a
                        frame after it arrives, and a note starting at time zero is already past the
                        line by the first check, so a window that stops at the line never catches it. */
-                    if (py2 >= PianoRenderer.P.Y - triggerWindow && py2 <= PianoRenderer.P.Y + triggerWindow)
+                    bool hasArrived = py2 >= PianoRenderer.P.Y - triggerWindow && py2 <= PianoRenderer.P.Y + triggerWindow;
+
+                    /* A long note is not finished when it is struck. While its block is still
+                       crossing the line the key has to stay down, otherwise a tap would carry a
+                       whole held chord. */
+                    bool isStillSounding = CoreSettings.RequireHoldingNotes
+                                           && py2 > PianoRenderer.P.Y + triggerWindow
+                                           && py1 < PianoRenderer.P.Y;
+
+                    bool isMissing = hasArrived
+                        ? !IOHandle.IsKeyStruck(note.NoteNumber)
+                        : isStillSounding && !IOHandle.PressedKeys.Contains(note.NoteNumber);
+
+                    if ((hasArrived || isStillSounding) && IsNoteEnabled(index))
                     {
-                        if (IsNoteEnabled(index) && !IOHandle.IsKeyStruck(note.NoteNumber))
+                        _keysAskedFor.Add(note.NoteNumber);
+                    }
+
+                    if (hasArrived || isStillSounding)
+                    {
+                        if (IsNoteEnabled(index) && isMissing)
                         {
                             missingNote = true;
                             MidiPlayer.StopTimer();
@@ -917,6 +944,22 @@ public class ScreenCanvas
             ImGui.EndGroup();
         }
 
+        // MUTE BUTTON
+        ImGui.PushFont(FontController.Font16_Icon16);
+        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(160)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(110)).Y));
+        var muteIcon = CoreSettings.MutedOutput ? FontAwesome6.VolumeXmark : FontAwesome6.VolumeHigh;
+        if (ImGui.Button(muteIcon, ImGuiUtils.FixedSize(new Vector2(50))))
+        {
+            CoreSettings.SetMutedOutput(!CoreSettings.MutedOutput);
+            MidiPlayer.SoundFontEngine?.ApplyOutputMute();
+            if (CoreSettings.MutedOutput)
+            {
+                IOHandle.ReleaseHeldNotes();
+            }
+        }
+        ImGui.PopFont();
+        ImGui.SetItemTooltip("Silence Openthesia and play on your own piano");
+
         // LOCK BUTTON
         ImGui.PushFont(FontController.Font16_Icon16);
         ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(100)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
@@ -1030,43 +1073,59 @@ public class ScreenCanvas
 
         _comboChannels = true;
 
-        foreach (var channel in MidiChannels.Channels)
+        if (ImGui.BeginTable("Channel parts", 3, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.PadOuterX))
         {
-            bool isAudible = !MidiChannels.IsMuted(channel.Channel);
-            if (ImGui.Checkbox($"{channel.Channel + 1}. {channel.Name}##channel{channel.Channel}", ref isAudible))
+            ImGui.TableSetupColumn("Part");
+            ImGui.TableSetupColumn("notes");
+            ImGui.TableSetupColumn("music");
+            ImGui.TableHeadersRow();
+
+            foreach (var channel in MidiChannels.Channels)
             {
-                MidiChannels.SetMuted(channel.Channel, !isAudible);
-                IOHandle.ReleaseHeldNotes(); // a note sounding when its channel goes quiet would hang
-                ReapplyAutoHandSplit();
+                ImGui.TableNextRow();
+
+                ImGui.TableSetColumnIndex(0);
+                ImGui.Text($"{channel.Channel + 1}. {channel.Name}");
+                ImGui.SameLine();
+                ImGui.TextDisabled($"{channel.NoteCount}");
+
+                // notes: the one part you are playing yourself
+                ImGui.TableSetColumnIndex(1);
+                bool isPractice = MidiChannels.IsPractice(channel.Channel);
+                if (ImGui.Checkbox($"##notes{channel.Channel}", ref isPractice) && isPractice)
+                {
+                    MidiChannels.SetPracticeChannel(channel.Channel);
+                    ReapplyAutoHandSplit();
+                }
+
+                // music: whether Openthesia plays it
+                ImGui.TableSetColumnIndex(2);
+                bool isAudible = !MidiChannels.IsMuted(channel.Channel);
+                if (ImGui.Checkbox($"##music{channel.Channel}", ref isAudible))
+                {
+                    MidiChannels.SetMuted(channel.Channel, !isAudible);
+                    IOHandle.ReleaseHeldNotes(); // a note sounding when its part goes quiet would hang
+                    ReapplyAutoHandSplit();
+                }
             }
 
-            ImGui.SameLine();
-            ImGui.TextDisabled($"{channel.NoteCount} notes");
-            ImGui.SameLine();
-            bool isPractice = MidiChannels.IsPractice(channel.Channel);
-            ImGui.BeginDisabled(isPractice);
-            if (ImGui.SmallButton($"{(isPractice ? FontAwesome6.Star : FontAwesome6.Hands)}##practice{channel.Channel}"))
-            {
-                MidiChannels.SetPracticeChannel(channel.Channel);
-                ReapplyAutoHandSplit();
-            }
-            ImGui.EndDisabled();
-            ImGui.SetItemTooltip("Play this part yourself; the rest becomes backing");
-
-            ImGui.SameLine();
-            if (ImGui.SmallButton($"Solo##solo{channel.Channel}"))
-            {
-                MidiChannels.Solo(channel.Channel);
-                IOHandle.ReleaseHeldNotes();
-                ReapplyAutoHandSplit();
-            }
+            ImGui.EndTable();
         }
 
         ImGui.Separator();
-        if (ImGui.SmallButton("Play all tracks"))
+        if (ImGui.SmallButton("Play all"))
         {
             MidiChannels.UnmuteAll();
             ReapplyAutoHandSplit();
+        }
+        ImGui.SameLine();
+        if (ImGui.SmallButton("Play none"))
+        {
+            foreach (var channel in MidiChannels.Channels)
+            {
+                MidiChannels.SetMuted(channel.Channel, true);
+            }
+            IOHandle.ReleaseHeldNotes();
         }
 
         ImGui.EndCombo();

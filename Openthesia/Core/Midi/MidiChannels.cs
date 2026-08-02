@@ -43,8 +43,6 @@ public static class MidiChannels
         {
             _muted.Remove(channel);
         }
-
-        KeepPracticeChannelAudible();
     }
 
     public static void UnmuteAll() => _muted.Clear();
@@ -60,24 +58,6 @@ public static class MidiChannels
                 _muted.Add(info.Channel);
             }
         }
-
-        PracticeChannel = channel;
-    }
-
-    /// <summary>Silencing the part being practised would leave nothing to play along with.</summary>
-    private static void KeepPracticeChannelAudible()
-    {
-        if (Channels.Count == 0 || (PracticeChannel >= 0 && !IsMuted(PracticeChannel)))
-        {
-            return;
-        }
-
-        var loudest = Channels
-            .Where(info => !IsMuted(info.Channel))
-            .OrderByDescending(info => info.NoteCount)
-            .FirstOrDefault();
-
-        PracticeChannel = loudest?.Channel ?? -1;
     }
 
     public static void Analyze(MidiFile midiFile, IEnumerable<Note> notes)
