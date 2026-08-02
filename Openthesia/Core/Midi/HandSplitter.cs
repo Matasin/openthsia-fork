@@ -118,8 +118,16 @@ public static class HandSplitter
             .GroupBy(i => notes[i].Time)
             .OrderBy(group => group.Key);
 
+        // What each hand is still holding down, which is what limits where it can reach next.
+        var rightHeld = new List<(int Pitch, long End)>();
+        var leftHeld = new List<(int Pitch, long End)>();
+
         foreach (var onset in byOnset)
         {
+            long time = onset.Key;
+            rightHeld.RemoveAll(held => held.End <= time);
+            leftHeld.RemoveAll(held => held.End <= time);
+
             var chord = onset.OrderBy(i => notes[i].NoteNumber).ToList();
             int lowest = notes[chord[0]].NoteNumber;
             int highest = notes[chord[^1]].NoteNumber;
@@ -136,13 +144,38 @@ public static class HandSplitter
             }
             else
             {
-                // Fits one hand, so it belongs to whichever hand is currently nearer.
+                /* A note starting while the other hand still holds something far away is the common
+                   case here — a bass note under a melody that enters half a beat later. Judging it
+                   by pitch alone hands both to the same hand and asks for a reach nobody has. */
+                int spanIfRight = SpanWith(rightHeld, lowest, highest);
+                int spanIfLeft = SpanWith(leftHeld, lowest, highest);
+                bool rightReaches = spanIfRight <= MaxHandSpan;
+                bool leftReaches = spanIfLeft <= MaxHandSpan;
+
                 float centre = (lowest + highest) / 2f;
-                bool isRight = Math.Abs(centre - rightAnchor) <= Math.Abs(centre - leftAnchor);
+                bool isRight;
+
+                if (rightReaches == leftReaches)
+                {
+                    isRight = rightReaches
+                        ? Math.Abs(centre - rightAnchor) <= Math.Abs(centre - leftAnchor)
+                        : spanIfRight <= spanIfLeft;
+                }
+                else
+                {
+                    isRight = rightReaches;
+                }
+
                 foreach (var i in chord)
                 {
                     hands[i] = isRight;
                 }
+            }
+
+            foreach (var i in chord)
+            {
+                var held = hands[i] ? rightHeld : leftHeld;
+                held.Add((notes[i].NoteNumber, notes[i].EndTime));
             }
 
             UpdateAnchor(notes, chord, hands, isRightHand: true, ref rightAnchor);
@@ -150,6 +183,18 @@ public static class HandSplitter
         }
 
         return hands.ToList();
+    }
+
+    /// <summary>Interval a hand would have to cover to add this chord to what it already holds.</summary>
+    private static int SpanWith(List<(int Pitch, long End)> held, int lowest, int highest)
+    {
+        foreach (var (pitch, _) in held)
+        {
+            lowest = Math.Min(lowest, pitch);
+            highest = Math.Max(highest, pitch);
+        }
+
+        return highest - lowest;
     }
 
     /// <summary>Index after which the chord is handed to the right hand.</summary>

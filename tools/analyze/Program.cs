@@ -65,3 +65,38 @@ foreach (var isRight in new[] { true, false })
     Console.WriteLine($"  {(isRight ? "right" : "left"),-5}: {handChords.Sum(c => c.Count),5} notes, {handChords.Count,4} onsets, " +
         $"max stretch {handChords.Max(Stretch),2} semitones, {over12} onsets wider than an octave");
 }
+
+
+// --- moments where one hand must hold notes wider than it can reach ---
+Console.WriteLine();
+Console.WriteLine("Overlap check (notes actually sounding together, not just shared onsets):");
+
+var handed = piano.Select((n, i) => (Note: n, IsRight: hands[i])).ToList();
+foreach (var isRight in new[] { true, false })
+{
+    var side = handed.Where(x => x.IsRight == isRight).Select(x => x.Note).OrderBy(n => n.Time).ToList();
+    int worst = 0;
+    long worstAt = 0;
+    int bad = 0;
+    for (int i = 0; i < side.Count; i++)
+    {
+        var sounding = side.Where(o => o.Time <= side[i].Time && o.EndTime > side[i].Time).ToList();
+        int span = sounding.Max(n => (int)n.NoteNumber) - sounding.Min(n => (int)n.NoteNumber);
+        if (span > 14) bad++;
+        if (span > worst) { worst = span; worstAt = side[i].Time; }
+    }
+    Console.WriteLine($"  {(isRight ? "right" : "left"),-5}: worst simultaneous span {worst} semitones at " +
+        $"{TimeConverter.ConvertTo<MetricTimeSpan>(worstAt, tempoMap)}, {bad} notes land in a span over 14");
+}
+
+// what does the file look like around the reported moment
+Console.WriteLine();
+Console.WriteLine("Onsets carrying F3 (53) with something 15+ semitones away sounding:");
+int shown = 0;
+foreach (var n in piano.Where(n => n.NoteNumber == 53).OrderBy(n => n.Time))
+{
+    var together = piano.Where(o => o.Time < n.EndTime && o.EndTime > n.Time && Math.Abs((int)o.NoteNumber - 53) >= 15).ToList();
+    if (together.Count == 0 || shown++ >= 4) continue;
+    Console.WriteLine($"  F3 at tick {n.Time} (len {n.Length}) with " +
+        string.Join(", ", together.Select(o => $"{(int)o.NoteNumber} at tick {o.Time} (dt {o.Time - n.Time})")));
+}
