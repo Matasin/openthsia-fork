@@ -2,7 +2,9 @@
 using Melanchall.DryWetMidi.Interaction;
 using Melanchall.DryWetMidi.Multimedia;
 using Openthesia.Core.FileDialogs;
+#if OT_WINDOWS
 using Openthesia.Core.Plugins;
+#endif
 using Openthesia.Settings;
 
 namespace Openthesia.Core.Midi;

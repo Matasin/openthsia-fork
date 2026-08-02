@@ -5,7 +5,10 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using ImGuiNET;
 using Veldrid;
+#if OT_WINDOWS
 using Vanara.PInvoke;
+#endif
+using Openthesia.Core.Platform;
 using System.ComponentModel;
 using Veldrid.ImageSharp;
 using Openthesia.Ui.Helpers;
@@ -81,7 +84,7 @@ public class ImGuiController : IDisposable
         IntPtr pointer = pinnedArray.AddrOfPinnedObject();
 
         // DPI scaling > 200% causes font sizes that are too big for the device texture
-        float dpiScaleFactor = Math.Min(2.0f, User32.GetDpiForWindow(Program._window.Handle) / 96.0f);
+        float dpiScaleFactor = NativeUi.GetDpiScale(Program._window.Handle);
         FontController.DSF = dpiScaleFactor;
 
         FontController.Font16_Icon12 = ImGui.GetIO().Fonts.AddFontFromMemoryTTF(pointer, fontData.Length, 16 * dpiScaleFactor);
@@ -697,12 +700,15 @@ public class ImGuiController : IDisposable
 
     public static void UpdateMouseCursor()
     {
+#if OT_WINDOWS
         if (OperatingSystem.IsWindows())
         {
             UpdateMouseCursorWindows();
         }
+#endif
     }
 
+#if OT_WINDOWS
     [SupportedOSPlatform("windows")]
     private static void UpdateMouseCursorWindows()
     {
@@ -741,4 +747,5 @@ public class ImGuiController : IDisposable
 
         User32.SetCursor(User32.LoadCursor(HINSTANCE.NULL, resource));
     }
+#endif
 }

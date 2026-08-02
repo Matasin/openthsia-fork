@@ -1,4 +1,5 @@
-﻿using Openthesia.Core.Midi;
+﻿#if OT_WINDOWS
+using Openthesia.Core.Midi;
 using Openthesia.Settings;
 using ScreenRecorderLib;
 using System;
@@ -8,6 +9,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Vanara.PInvoke;
+using Openthesia.Core.Platform;
 
 namespace Openthesia.Core;
 
@@ -72,8 +74,7 @@ public static class ScreenRecorder
 
     private static void OnRecordingFailed(object sender, RecordingFailedEventArgs e)
     {
-        User32.MessageBox(IntPtr.Zero, e.Error, "Recording Failed", 
-            User32.MB_FLAGS.MB_ICONERROR | User32.MB_FLAGS.MB_TOPMOST);
+        NativeUi.MessageBox(e.Error, "Recording Failed", MessageBoxIcon.Error);
     }
 
     private static void OnStatusChanged(object sender, RecordingStatusEventArgs e)
@@ -81,3 +82,34 @@ public static class ScreenRecorder
         Status = e.Status;
     }
 }
+#else
+using Openthesia.Core.Platform;
+
+namespace Openthesia.Core;
+
+public enum RecorderStatus
+{
+    Idle,
+    Recording,
+    Paused,
+    Finishing
+}
+
+/// <summary>
+/// ScreenRecorderLib is built on Windows Media Foundation, so video capture is unavailable
+/// outside Windows. Everything else in Openthesia keeps working.
+/// </summary>
+public static class ScreenRecorder
+{
+    public static RecorderStatus Status => RecorderStatus.Idle;
+
+    public static void StartRecording()
+    {
+        NativeUi.MessageBox("Video recording is only available on Windows.", "Not supported", MessageBoxIcon.Warning);
+    }
+
+    public static void EndRecording()
+    {
+    }
+}
+#endif

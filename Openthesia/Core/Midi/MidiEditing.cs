@@ -1,5 +1,5 @@
 ﻿using System.Xml.Serialization;
-using Vanara.PInvoke;
+using Openthesia.Core.Platform;
 
 namespace Openthesia.Core.Midi;
 
@@ -27,7 +27,7 @@ public static class MidiEditing
         }
         catch (Exception ex)
         {
-            User32.MessageBox(IntPtr.Zero, $"{ex.Message}", "Couldn't read hands data", User32.MB_FLAGS.MB_ICONERROR | User32.MB_FLAGS.MB_TOPMOST);
+            NativeUi.MessageBox($"{ex.Message}", "Couldn't read hands data", MessageBoxIcon.Error);
         }
     }
 
@@ -49,7 +49,7 @@ public static class MidiEditing
         }
         catch (Exception ex)
         {
-            User32.MessageBox(IntPtr.Zero, $"{ex.Message}", "Couldn't save hands data", User32.MB_FLAGS.MB_ICONERROR | User32.MB_FLAGS.MB_TOPMOST);
+            NativeUi.MessageBox($"{ex.Message}", "Couldn't save hands data", MessageBoxIcon.Error);
         }
     }
 }

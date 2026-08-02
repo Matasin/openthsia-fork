@@ -5,6 +5,7 @@ using Openthesia.Core.Midi;
 using Openthesia.Settings;
 using Openthesia.Ui.Helpers;
 using System.Numerics;
+using Openthesia.Core.Platform;
 
 namespace Openthesia.Ui.Windows;
 
@@ -66,7 +67,7 @@ public class MidiBrowserWindow : ImGuiWindow
                         List<string> midiFiles = new();
                         foreach (var midiPath in MidiPathsManager.MidiPaths)
                         {
-                            var files = Directory.GetFiles(midiPath, "*.mid");
+                            var files = SafeDirectory.GetFiles(midiPath, "*.mid");
                             midiFiles.AddRange(files);
                         }
                         var sortedFiles = SortFiles(midiFiles);

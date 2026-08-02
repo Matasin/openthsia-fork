@@ -1,6 +1,8 @@
 ﻿using ImGuiNET;
 using Openthesia.Core;
+#if OT_WINDOWS
 using Openthesia.Core.Plugins;
+#endif
 using Openthesia.Settings;
 using Openthesia.Ui.Helpers;
 using System.Diagnostics;

@@ -2,7 +2,9 @@
 using Melanchall.DryWetMidi.Core;
 using Melanchall.DryWetMidi.Multimedia;
 using Openthesia.Core.Midi;
+#if OT_WINDOWS
 using Openthesia.Core.Plugins;
+#endif
 using Openthesia.Settings;
 using Openthesia.Ui;
 
@@ -123,10 +125,12 @@ public static class IOHandle
     {
         var eType = e.Event.EventType;
 
+#if OT_WINDOWS
         if (CoreSettings.SoundEngine == Enums.SoundEngine.Plugins)
         {
             VstPlayer.PluginsChain?.PluginInstrument?.ReceiveMidiEvent(e.Event);
         }
+#endif
 
         switch (eType)
         {
@@ -159,10 +163,12 @@ public static class IOHandle
         if (ScreenCanvasControls.IsLearningMode)
             return;
 
+#if OT_WINDOWS
         if (CoreSettings.SoundEngine == Enums.SoundEngine.Plugins)
         {
             VstPlayer.PluginsChain?.PluginInstrument?.ReceiveMidiEvent(e.Event);
         }
+#endif
 
         var eType = e.Event.EventType;
 

@@ -3,7 +3,7 @@ using Melanchall.DryWetMidi.Interaction;
 using Melanchall.DryWetMidi.Multimedia;
 using Openthesia.Core.FileDialogs;
 using Openthesia.Settings;
-using Vanara.PInvoke;
+using Openthesia.Core.Platform;
 
 namespace Openthesia.Core.Midi;
 
@@ -15,8 +15,7 @@ public static class MidiRecording
     {
         if (DevicesManager.IDevice == null)
         {
-            User32.MessageBox(IntPtr.Zero, "To start recording select an input device from the settings window", "No input device enabled",
-                User32.MB_FLAGS.MB_ICONWARNING | User32.MB_FLAGS.MB_TOPMOST);
+            NativeUi.MessageBox("To start recording select an input device from the settings window", "No input device enabled", MessageBoxIcon.Warning);
             return;
         }
 
@@ -53,8 +52,7 @@ public static class MidiRecording
     {
         if (_recInstance == null)
         {
-            User32.MessageBox(IntPtr.Zero, "No midi recording to save", "Warning",
-                User32.MB_FLAGS.MB_ICONWARNING | User32.MB_FLAGS.MB_TOPMOST);
+            NativeUi.MessageBox("No midi recording to save", "Warning", MessageBoxIcon.Warning);
             return;
         }
 
@@ -70,8 +68,7 @@ public static class MidiRecording
         }
         else
         {
-            User32.MessageBox(IntPtr.Zero, "Couldn't save recorded midi file at location", "Error saving midi file",
-                User32.MB_FLAGS.MB_ICONERROR | User32.MB_FLAGS.MB_TOPMOST);
+            NativeUi.MessageBox("Couldn't save recorded midi file at location", "Error saving midi file", MessageBoxIcon.Error);
         }
     }
 }

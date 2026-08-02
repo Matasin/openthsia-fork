@@ -1,5 +1,5 @@
 ﻿using Openthesia.Enums;
-using Syroot.Windows.IO;
+using Openthesia.Core.Platform;
 
 namespace Openthesia.Settings;
 
@@ -43,7 +43,7 @@ public static class CoreSettings
 
     #region Video Recording
 
-    private static string _videoRecDestFolder = KnownFolders.Videos.Path;
+    private static string _videoRecDestFolder = UserFolders.Videos;
     public static ref string VideoRecDestFolder => ref _videoRecDestFolder;
 
     private static bool _videoRecStartsPlayback = true;

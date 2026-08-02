@@ -37,6 +37,16 @@ public class FolderPicker
     // for all .NET
     public virtual bool? ShowDialog(IntPtr owner, bool throwOnError = false)
     {
+#if OT_MACOS
+        var folder = MacFileDialog.PickFolder(Title, Directory.Exists(InputPath) ? InputPath : null);
+        if (folder == null)
+            return null;
+
+        folder = folder.TrimEnd('/');
+        _resultPaths.Add(folder);
+        _resultNames.Add(Path.GetFileName(folder));
+        return true;
+#else
         var dialog = (IFileOpenDialog)new FileOpenDialog();
         if (!string.IsNullOrEmpty(InputPath))
         {
@@ -97,6 +107,7 @@ public class FolderPicker
             }
         }
         return true;
+#endif
     }
 
     private static int CheckHr(int hr, bool throwOnError)

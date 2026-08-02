@@ -10,6 +10,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Vanara.PInvoke;
 using Veldrid.Sdl2;
+using Openthesia.Core.Platform;
 
 namespace Openthesia.Core.Plugins;
 
@@ -143,7 +144,7 @@ public class VstPlugin : IPlugin
         }
         catch (Exception e)
         {
-            User32.MessageBox(IntPtr.Zero, e.ToString(), e.Message);
+            NativeUi.MessageBox(e.ToString(), e.Message, MessageBoxIcon.Information);
         }
 
         return null;

@@ -1,6 +1,7 @@
 ﻿using Melanchall.DryWetMidi.Multimedia;
 using NAudio.Mixer;
 using NAudio.Wave;
+using Openthesia.Core.Audio;
 using NAudio.Wave.SampleProviders;
 using Openthesia.Core.SoundFonts;
 using Openthesia.Enums;
@@ -17,8 +18,8 @@ public static class VstPlayer
 {
     private static MixingSampleProvider _mixingSampleProvider;
 
-    private static WaveOutEvent _waveOut;
-    public static WaveOutEvent WaveOut => _waveOut;
+    private static IWavePlayer _waveOut;
+    public static IWavePlayer WaveOut => _waveOut;
 
     private static AsioOut _asioOut;
     public static AsioOut AsioOut => _asioOut;
@@ -45,8 +46,7 @@ public static class VstPlayer
             _asioOut?.Stop();
             _asioOut?.Dispose();
 
-            _waveOut = new WaveOutEvent();
-            _waveOut.DesiredLatency = CoreSettings.WaveOutLatency;
+            _waveOut = AudioOutput.Create(CoreSettings.WaveOutLatency);
             _waveOut.Init(_mixingSampleProvider);
             _waveOut.Play();
         }
@@ -69,7 +69,7 @@ public static class VstPlayer
             _waveOut.Stop();
         }
 
-        _waveOut.DesiredLatency = newLatency;
+        AudioOutput.SetLatency(_waveOut, newLatency);
         _waveOut.Init(_mixingSampleProvider);
         _waveOut.Play();
     }

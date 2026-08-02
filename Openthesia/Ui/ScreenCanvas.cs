@@ -11,12 +11,16 @@ using Openthesia.Settings;
 using Openthesia.Ui.Helpers;
 using System.Numerics;
 using Veldrid;
+#if OT_WINDOWS
 using ScreenRecorderLib;
+#endif
 using Note = Melanchall.DryWetMidi.Interaction.Note;
 using static Openthesia.Core.ScreenCanvasControls;
+#if OT_WINDOWS
 using Openthesia.Core.Plugins;
+#endif
 using Openthesia.Core.FileDialogs;
-using Vanara.PInvoke;
+using Openthesia.Core.Platform;
 
 namespace Openthesia.Ui;
 
@@ -759,6 +763,7 @@ public class ScreenCanvas
                 MidiPlayer.IsTimerRunning = false;
                 MidiPlayer.Timer = 0;
             }
+#if OT_WINDOWS
             ImGui.SameLine();
             // RECORD SCREEN BUTTON
             ImGui.PushStyleColor(ImGuiCol.Text, ScreenRecorder.Status == RecorderStatus.Recording ? new Vector4(0.08f, 0.80f, 0.27f, 1) : Vector4.One);
@@ -786,6 +791,7 @@ public class ScreenCanvas
                 }
             }
             ImGui.PopStyleColor();
+#endif
 
             ImGui.PopFont();
             ImGui.EndChild();
@@ -998,7 +1004,7 @@ public class ScreenCanvas
                 _comboSoundFont = true;
                 foreach (var folderPath in SoundFontsPathsManager.SoundFontsPaths)
                 {
-                    foreach (var soundFontPath in Directory.GetFiles(folderPath).Where(f => Path.GetExtension(f) == ".sf2"))
+                    foreach (var soundFontPath in SafeDirectory.GetFiles(folderPath).Where(f => Path.GetExtension(f) == ".sf2"))
                     {
                         if (ImGui.Selectable(Path.GetFileNameWithoutExtension(soundFontPath)))
                         {
@@ -1012,6 +1018,7 @@ public class ScreenCanvas
             else
                 _comboSoundFont = false;
         }
+#if OT_WINDOWS
         else if (CoreSettings.SoundEngine == SoundEngine.Plugins)
         {
             var instrument = VstPlayer.PluginsChain?.PluginInstrument;
@@ -1048,8 +1055,7 @@ public class ScreenCanvas
                         if (plugin.PluginType != PluginType.Instrument)
                         {
                             plugin.Dispose();
-                            User32.MessageBox(IntPtr.Zero, "Plugin is not an instrument.", "Error Loading Plugin",
-                                User32.MB_FLAGS.MB_ICONERROR | User32.MB_FLAGS.MB_TOPMOST);
+                            NativeUi.MessageBox("Plugin is not an instrument.", "Error Loading Plugin", MessageBoxIcon.Error);
                         }
                         else
                         {
@@ -1085,6 +1091,7 @@ public class ScreenCanvas
             else
                 _comboPlugins = false;
         }
+#endif
 
         // SUSTAIN PEDAL BUTTON
         // ImageButton padding according to https://github.com/ocornut/imgui/issues/6901#issuecomment-1749178625
@@ -1129,6 +1136,7 @@ public class ScreenCanvas
             {
                 MidiRecording.SaveRecordingToFile();
             }
+#if OT_WINDOWS
             ImGui.SameLine();
             // RECORD SCREEN BUTTON
             ImGui.PushStyleColor(ImGuiCol.Text, ScreenRecorder.Status == RecorderStatus.Recording ? new Vector4(0.08f, 0.80f, 0.27f, 1) : Vector4.One);
@@ -1147,6 +1155,7 @@ public class ScreenCanvas
                 }
             }
             ImGui.PopStyleColor();
+#endif
             ImGui.PopFont();
             ImGui.EndChild();
         }      

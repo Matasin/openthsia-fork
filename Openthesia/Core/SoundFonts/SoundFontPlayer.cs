@@ -1,9 +1,10 @@
 ﻿using MeltySynth;
 using NAudio.Wave;
+using Openthesia.Core.Audio;
 using Openthesia.Core.Midi;
 using Openthesia.Enums;
 using Openthesia.Settings;
-using Vanara.PInvoke;
+using Openthesia.Core.Platform;
 
 namespace Openthesia.Core.SoundFonts;
 
@@ -15,8 +16,8 @@ public class SoundFontPlayer
     private MidiSampleProvider _midiSampleProvider;
     public MidiSampleProvider MidiSampleProvider => _midiSampleProvider;
 
-    private WaveOutEvent _waveOut;
-    public WaveOutEvent WaveOut => _waveOut;
+    private IWavePlayer _waveOut;
+    public IWavePlayer WaveOut => _waveOut;
 
     private AsioOut _asioOut;
     public AsioOut AsioOut => _asioOut;
@@ -59,8 +60,7 @@ public class SoundFontPlayer
             _asioOut?.Stop();
             _asioOut?.Dispose();
 
-            _waveOut = new WaveOutEvent();
-            _waveOut.DesiredLatency = CoreSettings.WaveOutLatency;
+            _waveOut = AudioOutput.Create(CoreSettings.WaveOutLatency);
             _waveOut.Init(_midiSampleProvider);
             _waveOut.Play();
         }
@@ -79,7 +79,7 @@ public class SoundFontPlayer
     {
         string basePath = Path.GetDirectoryName(Environment.ProcessPath);
 
-        string defaultSoundFontPath = Path.Combine(basePath, "SoundFonts\\SalamanderGrandPiano.sf2");
+        string defaultSoundFontPath = Path.Combine(basePath, "SoundFonts", "SalamanderGrandPiano.sf2");
         if (File.Exists(defaultSoundFontPath))
         {
             // load default sound font
@@ -88,7 +88,7 @@ public class SoundFontPlayer
         else
         {
             // load first available if default is missing or nothing
-            var soundFonts = Directory.GetFiles(Path.Combine(basePath, "SoundFonts")).Where(f => Path.GetExtension(f) == ".sf2");
+            var soundFonts = SafeDirectory.GetFiles(Path.Combine(basePath, "SoundFonts")).Where(f => Path.GetExtension(f) == ".sf2");
             if (soundFonts.Any())
             {
                 if (File.Exists(soundFonts.ElementAt(0)))
@@ -107,7 +107,7 @@ public class SoundFontPlayer
             _waveOut.Stop();
         }
 
-        _waveOut.DesiredLatency = newLatency;
+        AudioOutput.SetLatency(_waveOut, newLatency);
         _waveOut.Init(_midiSampleProvider);
         _waveOut.Play();
     }

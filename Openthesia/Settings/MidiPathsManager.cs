@@ -1,4 +1,4 @@
-﻿using Syroot.Windows.IO;
+﻿using Openthesia.Core.Platform;
 
 namespace Openthesia.Settings;
 
@@ -6,9 +6,9 @@ public static class MidiPathsManager
 {
     public static List<string> MidiPaths { get; private set; } = new()
     {
-        KnownFolders.Documents.Path,
-        KnownFolders.Downloads.Path,
-        KnownFolders.Music.Path,
+        UserFolders.Documents,
+        UserFolders.Downloads,
+        UserFolders.Music,
     };
 
     public static void LoadValidPaths(List<string> paths)

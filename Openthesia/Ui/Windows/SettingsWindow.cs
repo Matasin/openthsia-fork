@@ -3,7 +3,6 @@ using ImGuiNET;
 using Melanchall.DryWetMidi.Multimedia;
 using NAudio.Wave;
 using System.Numerics;
-using Vanara.PInvoke;
 using static Openthesia.Settings.CoreSettings;
 using static Openthesia.Settings.AudioDriverManager;
 using static Openthesia.Settings.DevicesManager;
@@ -17,8 +16,11 @@ using Openthesia.Core.Midi;
 using Openthesia.Core.SoundFonts;
 using Openthesia.Enums;
 using Openthesia.Settings;
+#if OT_WINDOWS
 using Openthesia.Core.Plugins;
+#endif
 using System.IO;
+using Openthesia.Core.Platform;
 
 namespace Openthesia.Ui.Windows;
 
@@ -136,7 +138,7 @@ public class SettingsWindow : ImGuiWindow
             ImGui.Text(path);
 
             int nMidis = 0;
-            foreach (var midiFile in Directory.GetFiles(path))
+            foreach (var midiFile in SafeDirectory.GetFiles(path))
             {
                 if (Path.GetExtension(midiFile) == ".mid")
                 {
@@ -170,7 +172,7 @@ public class SettingsWindow : ImGuiWindow
             {
                 if (MidiPaths.Contains(dlg.ResultPath))
                 {
-                    User32.MessageBox(IntPtr.Zero, "Specified folder is already present", "Error", User32.MB_FLAGS.MB_ICONERROR | User32.MB_FLAGS.MB_TOPMOST);
+                    NativeUi.MessageBox("Specified folder is already present", "Error", MessageBoxIcon.Error);
                 }
                 else
                 {
@@ -187,13 +189,15 @@ public class SettingsWindow : ImGuiWindow
         {
             foreach (var engine in Enum.GetValues<SoundEngine>())
             {
+                if (engine == Enums.SoundEngine.Plugins && !PlatformFeatures.VstPluginsSupported)
+                    continue;
+
                 if (ImGui.Selectable(engine.ToString(), engine == CoreSettings.SoundEngine))
                 {
                     SetSoundEngine(engine);
 
-                    User32.MessageBox(IntPtr.Zero, "A restart of the application is required to apply the changes.\n" +
-                        "The app will automatically close after closing this window.", "Info",
-                        User32.MB_FLAGS.MB_ICONINFORMATION | User32.MB_FLAGS.MB_TOPMOST);
+                    NativeUi.MessageBox("A restart of the application is required to apply the changes.\n" +
+                        "The app will automatically close after closing this window.", "Info", MessageBoxIcon.Information);
 
                     Application.AppInstance.Quit();
                 }
@@ -214,7 +218,10 @@ public class SettingsWindow : ImGuiWindow
             {
                 foreach (var driver in Enum.GetValues<AudioDriverTypes>())
                 {
-                    var flag = driver == AudioDriverTypes.ASIO && !AsioOut.GetDriverNames().Any()
+                    if (driver == AudioDriverTypes.ASIO && !IsAsioSupported)
+                        continue;
+
+                    var flag = driver == AudioDriverTypes.ASIO && !AsioDriverNames.Any()
                         ? ImGuiSelectableFlags.Disabled : ImGuiSelectableFlags.None;
 
                     if (ImGui.Selectable(driver.ToString(), false, flag))
@@ -222,14 +229,13 @@ public class SettingsWindow : ImGuiWindow
                         if (driver == AudioDriverTypes.ASIO)
                         {
                             // if switching to ASIO, select the first availible driver
-                            SetAsioDriverDevice(AsioOut.GetDriverNames()[0]);
+                            SetAsioDriverDevice(AsioDriverNames[0]);
                         }
                         // change driver type
                         SetAudioDriverType(driver);
 
-                        User32.MessageBox(IntPtr.Zero, "A restart of the application is required.\n" +
-                            "The app will automatically close after closing this window.", "Info",
-                            User32.MB_FLAGS.MB_TOPMOST | User32.MB_FLAGS.MB_ICONINFORMATION);
+                        NativeUi.MessageBox("A restart of the application is required.\n" +
+                            "The app will automatically close after closing this window.", "Info", MessageBoxIcon.Information);
 
                         Application.AppInstance.Quit();
                     }
@@ -240,6 +246,7 @@ public class SettingsWindow : ImGuiWindow
                 "- WaveOut: higher latency, good enough for listening only\n" +
                 "- ASIO: lower latency, ideal if playing a midi instrument");
 
+#if OT_WINDOWS
             if (AudioDriverType == AudioDriverTypes.ASIO)
             {
                 ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.20f, 0.32f, 0.94f, 1));
@@ -257,15 +264,14 @@ public class SettingsWindow : ImGuiWindow
 
                 if (ImGui.BeginCombo("ASIO driver", SelectedAsioDriverName))
                 {
-                    foreach (var driver in AsioOut.GetDriverNames())
+                    foreach (var driver in AsioDriverNames)
                     {
                         if (ImGui.Selectable(driver))
                         {
                             SetAsioDriverDevice(driver);
 
-                            User32.MessageBox(IntPtr.Zero, "A restart of the application is required.\n" +
-                                "The app will automatically close after closing this window.", "Info",
-                                User32.MB_FLAGS.MB_TOPMOST | User32.MB_FLAGS.MB_ICONINFORMATION);
+                            NativeUi.MessageBox("A restart of the application is required.\n" +
+                                "The app will automatically close after closing this window.", "Info", MessageBoxIcon.Information);
 
                             Application.AppInstance.Quit();
                         }
@@ -273,6 +279,7 @@ public class SettingsWindow : ImGuiWindow
                     ImGui.EndCombo();
                 }
             }
+#endif
 
             if (AudioDriverType == AudioDriverTypes.WaveOut)
             {
@@ -282,8 +289,10 @@ public class SettingsWindow : ImGuiWindow
                 {
                     if (CoreSettings.SoundEngine == Enums.SoundEngine.SoundFonts)
                         MidiPlayer.SoundFontEngine?.ChangeLatency(WaveOutLatency);
+#if OT_WINDOWS
                     else if (CoreSettings.SoundEngine == Enums.SoundEngine.Plugins)
                         VstPlayer.ChangeLatency(WaveOutLatency);
+#endif
                 }
                 Drawings.Tooltip("Lower values reduce sound lag but can introduce audio artifacts, " +
                     "values under 100 are recommended for an optimal playback (default = 75)");
@@ -315,7 +324,7 @@ public class SettingsWindow : ImGuiWindow
             ImGui.Text(path);
 
             int nSoundFont = 0;
-            foreach (var soundFont in Directory.GetFiles(path))
+            foreach (var soundFont in SafeDirectory.GetFiles(path))
             {
                 if (Path.GetExtension(soundFont) == ".sf2")
                 {
@@ -352,7 +361,7 @@ public class SettingsWindow : ImGuiWindow
             {
                 if (SoundFontsPaths.Contains(dlg.ResultPath))
                 {
-                    User32.MessageBox(IntPtr.Zero, "Specified folder is already present", "Error", User32.MB_FLAGS.MB_ICONERROR | User32.MB_FLAGS.MB_TOPMOST);
+                    NativeUi.MessageBox("Specified folder is already present", "Error", MessageBoxIcon.Error);
                 }
                 else
                 {
@@ -361,6 +370,7 @@ public class SettingsWindow : ImGuiWindow
             }
         }
 
+#if OT_WINDOWS
         // PLUGINS
         ImGui.Text($"PLUGINS (VST) {FontAwesome6.Plug}");
         ImGui.Spacing();
@@ -408,8 +418,7 @@ public class SettingsWindow : ImGuiWindow
                 if (plugin.PluginType != PluginType.Instrument)
                 {
                     plugin.Dispose();
-                    User32.MessageBox(IntPtr.Zero, "Plugin is not an instrument.", "Error Loading Plugin",
-                        User32.MB_FLAGS.MB_ICONERROR | User32.MB_FLAGS.MB_TOPMOST);
+                    NativeUi.MessageBox("Plugin is not an instrument.", "Error Loading Plugin", MessageBoxIcon.Error);
                 }
                 else
                 {
@@ -514,8 +523,7 @@ public class SettingsWindow : ImGuiWindow
                 if (plugin.PluginType == PluginType.Instrument)
                 {
                     plugin.Dispose();
-                    User32.MessageBox(IntPtr.Zero, "Plugin is not an effect.", "Error Loading Plugin",
-                        User32.MB_FLAGS.MB_ICONERROR | User32.MB_FLAGS.MB_TOPMOST);
+                    NativeUi.MessageBox("Plugin is not an effect.", "Error Loading Plugin", MessageBoxIcon.Error);
                 }
                 else
                 {
@@ -525,6 +533,7 @@ public class SettingsWindow : ImGuiWindow
             }
         }
         ImGui.EndDisabled();
+#endif
 
         ImGui.Dummy(new(50));
 

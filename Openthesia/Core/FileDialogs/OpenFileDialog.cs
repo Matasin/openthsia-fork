@@ -126,6 +126,10 @@ public class OpenFileDialog
         Success = false;
         Files = null;
 
+#if OT_MACOS
+        Files = MacFileDialog.OpenFiles(Title, Filter, InitialDirectory, Multiselect);
+        Success = Files != null;
+#else
         OpenFileName ofn = new OpenFileName();
 
         ofn.structSize = Marshal.SizeOf(ofn);
@@ -190,5 +194,6 @@ public class OpenFileDialog
         }
 
         Marshal.FreeHGlobal(ofn.file);
+#endif
     }
 }

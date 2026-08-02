@@ -45,6 +45,10 @@ public class SaveFileDialog
 
     public bool ShowDialog(string filter = "All Files\0*.*\0", string title = "Save As", string defaultExt = "", string initialDir = "")
     {
+#if OT_MACOS
+        FileName = MacFileDialog.SaveFile(title, DefaultNameFor(filter, defaultExt), initialDir);
+        return FileName != null;
+#else
         OPENFILENAME ofn = new OPENFILENAME();
         StringBuilder fileBuffer = new StringBuilder(256);
 
@@ -69,5 +73,27 @@ public class SaveFileDialog
             FileName = null;
             return false;
         }
+#endif
     }
+
+#if OT_MACOS
+    /// <summary>
+    /// macOS save panels ask for a file name up front, so seed one from the requested extension.
+    /// </summary>
+    private static string DefaultNameFor(string filter, string defaultExt)
+    {
+        string extension = defaultExt;
+
+        if (string.IsNullOrEmpty(extension) && !string.IsNullOrEmpty(filter))
+        {
+            int wildcard = filter.IndexOf("*.", StringComparison.Ordinal);
+            if (wildcard >= 0)
+            {
+                extension = new string(filter[(wildcard + 2)..].TakeWhile(char.IsLetterOrDigit).ToArray());
+            }
+        }
+
+        return string.IsNullOrEmpty(extension) || extension == "*" ? "Untitled" : $"Untitled.{extension}";
+    }
+#endif
 }

@@ -1,10 +1,11 @@
 ﻿using Melanchall.DryWetMidi.Multimedia;
 using Newtonsoft.Json;
+#if OT_WINDOWS
 using Openthesia.Core.Plugins;
+#endif
 using Openthesia.Core.SoundFonts;
 using Openthesia.Settings;
-using Syroot.Windows.IO;
-using Vanara.PInvoke;
+using Openthesia.Core.Platform;
 
 namespace Openthesia.Core;
 
@@ -12,12 +13,12 @@ public static class ProgramData
 {
     public const string ProgramVersion = "1.5.3";
     public static IntPtr LogoImage;
-    public static string SettingsPath = Path.Combine(KnownFolders.RoamingAppData.Path, "Openthesia", "Settings.json");
-    public static string HandsDataPath = Path.Combine(KnownFolders.RoamingAppData.Path, "Openthesia\\HandsData");
+    public static string SettingsPath = Path.Combine(UserFolders.ApplicationData, "Openthesia", "Settings.json");
+    public static string HandsDataPath = Path.Combine(UserFolders.ApplicationData, "Openthesia", "HandsData");
 
     public static void Initialize()
     {
-        Directory.CreateDirectory(Path.Combine(KnownFolders.RoamingAppData.Path, "Openthesia"));
+        Directory.CreateDirectory(Path.Combine(UserFolders.ApplicationData, "Openthesia"));
         Directory.CreateDirectory(HandsDataPath);
         LoadSettings();
         ImGuiTheme.PushTheme();
@@ -30,13 +31,14 @@ public static class ProgramData
         }
         catch (Exception ex)
         {
-            User32.MessageBox(IntPtr.Zero, $"Failed to create SoundFonts directory:\n{ex.Message}\n\nTry to run the program as administrator", "Error", User32.MB_FLAGS.MB_TOPMOST | User32.MB_FLAGS.MB_OK);
+            NativeUi.MessageBox($"Failed to create SoundFonts directory:\n{ex.Message}\n\nTry to run the program as administrator", "Error", MessageBoxIcon.Information);
         }
 
         if (CoreSettings.SoundEngine == Enums.SoundEngine.SoundFonts)
         {
             SoundFontPlayer.Initialize();
         }
+#if OT_WINDOWS
         else if (CoreSettings.SoundEngine == Enums.SoundEngine.Plugins)
         {
             VstPlayer.Initialize();
@@ -63,6 +65,7 @@ public static class ProgramData
                 }
             }
         }
+#endif
     }
 
     public static void LoadSettings()
@@ -118,7 +121,7 @@ public static class ProgramData
                 AudioDriverManager.SetAudioDriverType(storedSettings.AudioDriverType);
                 AudioDriverManager.SetAsioDriverDevice(storedSettings.SelectedAsioDriverName);
                 CoreSettings.SetVideoRecDestFolder(string.IsNullOrEmpty(storedSettings.VideoRecDestFolder)
-                    ? KnownFolders.Videos.Path
+                    ? UserFolders.Videos
                     : storedSettings.VideoRecDestFolder);
                 CoreSettings.SetVideoRecOpenDestFolder(storedSettings.VideoRecOpenDestFolder);
                 CoreSettings.SetVideoRecStartsPlayback(storedSettings.VideoRecStartsPlayback);
@@ -128,7 +131,7 @@ public static class ProgramData
             }
             catch (Exception ex)
             {
-                User32.MessageBox(IntPtr.Zero, $"{ex.Message}", "Error loading program settings", User32.MB_FLAGS.MB_OK | User32.MB_FLAGS.MB_ICONERROR | User32.MB_FLAGS.MB_TOPMOST);
+                NativeUi.MessageBox($"{ex.Message}", "Error loading program settings", MessageBoxIcon.Error);
             }
         }
     }
@@ -143,6 +146,7 @@ public static class ProgramData
             ObjectCreationHandling = ObjectCreationHandling.Replace,
         };
 
+#if OT_WINDOWS
         // Update effect plugins order for next run
         if (CoreSettings.SoundEngine == Enums.SoundEngine.Plugins && VstPlayer.PluginsChain != null)
         {
@@ -159,6 +163,7 @@ public static class ProgramData
                 }
             }
         }
+#endif
 
         var data = new SettingsData()
         {
@@ -204,7 +209,7 @@ public static class ProgramData
         }
         catch (Exception ex)
         {
-            User32.MessageBox(IntPtr.Zero, $"{ex.Message}", "Error saving program settings", User32.MB_FLAGS.MB_OK | User32.MB_FLAGS.MB_ICONERROR | User32.MB_FLAGS.MB_TOPMOST);
+            NativeUi.MessageBox($"{ex.Message}", "Error saving program settings", MessageBoxIcon.Error);
         }
     }
 }

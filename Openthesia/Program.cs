@@ -4,10 +4,13 @@ using System.Diagnostics;
 using Veldrid.StartupUtilities;
 using System.Numerics;
 using ImGuiNET;
-using Vanara.PInvoke;
+using Openthesia.Core.Platform;
 using Openthesia.Core;
+#if OT_WINDOWS
 using Openthesia.Core.Plugins;
+#endif
 using Openthesia.Settings;
+using Openthesia.Core.Midi;
 
 namespace Openthesia;
 
@@ -23,13 +26,28 @@ class Program
     [STAThread]
     static void Main(string[] args)
     {
-        User32.SetProcessDPIAware();
+        NativeUi.SetProcessDpiAware();
+
+#if OT_MACOS
+        /* Launch Services starts a bundled app before AppKit has activated it, and a window
+           created maximized in that window ends up zero sized, so maximize after the first pump. */
+        var initialWindowState = WindowState.Normal;
+#else
+        var initialWindowState = WindowState.Maximized;
+#endif
 
         VeldridStartup.CreateWindowAndGraphicsDevice(
-            new WindowCreateInfo(50, 50, 1280, 720, WindowState.Maximized, $"Openthesia {ProgramData.ProgramVersion}"),
+            new WindowCreateInfo(50, 50, 1280, 720, initialWindowState, $"Openthesia {ProgramData.ProgramVersion}"),
             new GraphicsDeviceOptions(false, null, true, ResourceBindingModel.Improved, true, true),
             out _window,
             out _gd);
+
+#if OT_MACOS
+        _window.PumpEvents();
+        _window.WindowState = WindowState.Maximized;
+        _window.PumpEvents();
+        _gd.MainSwapchain.Resize((uint)_window.Width, (uint)_window.Height);
+#endif
 
         _cl = _gd.ResourceFactory.CreateCommandList();
         _controller = new ImGuiController(_gd, _gd.MainSwapchain.Framebuffer.OutputDescription, _window.Width, _window.Height);
@@ -56,6 +74,7 @@ class Program
         ProgramData.Initialize();
 
         Application app = new();
+        OpenMidiFileFromArgs(args);
 
         while (_window.Exists)
         {
@@ -73,6 +92,7 @@ class Program
                 _window.WindowState = windowsState;
             }
 
+#if OT_WINDOWS
             if (CoreSettings.SoundEngine == Enums.SoundEngine.Plugins)
             {
                 if (VstPlayer.PluginsChain?.PluginInstrument is VstPlugin instrument)
@@ -87,6 +107,7 @@ class Program
                     }
                 }
             }
+#endif
 
             app.OnUpdate();
             if (!app.IsRunning())
@@ -110,5 +131,35 @@ class Program
         _cl.Dispose();
         _gd.Dispose();
         Process.GetCurrentProcess().Kill(); // temporary solution since process doesn't close when using ASIO4ALL
+    }
+
+    /// <summary>
+    /// Opens a midi file given on the command line. macOS hands documents to a bundled app this way,
+    /// so this is what makes "open -a Openthesia song.mid" and Finder's Open With work.
+    /// </summary>
+    private static void OpenMidiFileFromArgs(string[] args)
+    {
+        var path = args.FirstOrDefault(arg =>
+            Path.GetExtension(arg).Equals(".mid", StringComparison.OrdinalIgnoreCase) && File.Exists(arg));
+
+        if (path == null)
+        {
+            return;
+        }
+
+        try
+        {
+            MidiFileHandler.LoadMidiFile(path);
+
+            /* we start and stop the playback so we can change the time before playing the song,
+               else falling notes and keypresses are mismatched */
+            MidiPlayer.Playback.Start();
+            MidiPlayer.Playback.Stop();
+            WindowsManager.SetWindow(Enums.Windows.ModeSelection);
+        }
+        catch (Exception ex)
+        {
+            NativeUi.MessageBox(ex.Message, $"Couldn't open {Path.GetFileName(path)}", MessageBoxIcon.Error);
+        }
     }
 }
