@@ -263,7 +263,16 @@ public class ScreenCanvas
 
                 if (IsLearningMode)
                 {
-                    if (py2 > PianoRenderer.P.Y - 1.5f && py2 < PianoRenderer.P.Y)
+                    /* Notes are only checked while they overlap the keyboard line, but they move a
+                       whole frame's worth of pixels between checks. A window narrower than that step
+                       is jumped over, and the note then plays without ever waiting for the key. */
+                    float frameStep = ImGui.GetIO().DeltaTime * 100f * (float)MidiPlayer.Playback.Speed * FallSpeedVal;
+                    float triggerWindow = Math.Max(1.5f, frameStep) + 0.01f;
+
+                    /* One frame's worth on either side of the line. A note is checked at most a
+                       frame after it arrives, and a note starting at time zero is already past the
+                       line by the first check, so a window that stops at the line never catches it. */
+                    if (py2 >= PianoRenderer.P.Y - triggerWindow && py2 <= PianoRenderer.P.Y + triggerWindow)
                     {
                         if (IsNoteEnabled(index) && !IOHandle.PressedKeys.Contains(note.NoteNumber))
                         {
