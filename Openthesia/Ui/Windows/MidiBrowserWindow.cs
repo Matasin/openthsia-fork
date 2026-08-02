@@ -14,6 +14,8 @@ public class MidiBrowserWindow : ImGuiWindow
     /// <summary>The scanned folders are re-read on this interval instead of once per frame.</summary>
     private const float RescanIntervalSeconds = 2f;
 
+    private static readonly string _homeFolder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
     private string _searchBuffer = string.Empty;
     private bool _alphabeticOrder = true;
     private float _timeSinceScan = float.MaxValue;
@@ -34,9 +36,8 @@ public class MidiBrowserWindow : ImGuiWindow
 
         _timeSinceScan = 0;
 
-        _midiFiles = MidiPathsManager.MidiPaths
-            .SelectMany(midiPath => SafeDirectory.GetFiles(midiPath, "*.mid"))
-            .ToList();
+        _midiFiles = SortFiles(MidiPathsManager.MidiPaths
+            .SelectMany(midiPath => SafeDirectory.GetFiles(midiPath, "*.mid")));
 
         _recentFiles = RecentFilesManager.RecentFiles.Where(File.Exists).ToList();
     }
@@ -47,6 +48,7 @@ public class MidiBrowserWindow : ImGuiWindow
         if (ImGui.Button(orderIcon, ImGuiUtils.FixedSize(new Vector2(45, 32))))
         {
             _alphabeticOrder = !_alphabeticOrder;
+            _midiFiles = SortFiles(_midiFiles);
         }
         ImGui.SetItemTooltip("Sort order");
 
@@ -86,8 +88,7 @@ public class MidiBrowserWindow : ImGuiWindow
         if (string.IsNullOrEmpty(path))
             return string.Empty;
 
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        return path.StartsWith(home, StringComparison.Ordinal) ? "~" + path[home.Length..] : path;
+        return path.StartsWith(_homeFolder, StringComparison.Ordinal) ? "~" + path[_homeFolder.Length..] : path;
     }
 
     private static void OpenFile(string filePath)
@@ -163,7 +164,7 @@ public class MidiBrowserWindow : ImGuiWindow
 
     private void RenderAllFilesSection()
     {
-        var files = SortFiles(_midiFiles)
+        var files = _midiFiles
             .Where(file => _searchBuffer == string.Empty
                            || Path.GetFileName(file).Contains(_searchBuffer, StringComparison.OrdinalIgnoreCase))
             .ToList();
@@ -189,7 +190,7 @@ public class MidiBrowserWindow : ImGuiWindow
         }
     }
 
-    private List<string> SortFiles(List<string> midiFiles)
+    private List<string> SortFiles(IEnumerable<string> midiFiles)
     {
         return _alphabeticOrder
             ? midiFiles.OrderBy(path => Path.GetFileName(path)).ToList()
