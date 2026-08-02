@@ -83,9 +83,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleVersion</key><string>$VERSION</string>
     <key>LSMinimumSystemVersion</key><string>12.0</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSDocumentsFolderUsageDescription</key><string>Openthesia scans your Documents folder for MIDI files.</string>
     <key>NSDownloadsFolderUsageDescription</key><string>Openthesia scans your Downloads folder for MIDI files.</string>
-    <key>NSDesktopFolderUsageDescription</key><string>Openthesia scans folders you add for MIDI files.</string>
 </dict>
 </plist>
 PLIST

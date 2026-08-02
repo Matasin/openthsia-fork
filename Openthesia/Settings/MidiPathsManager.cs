@@ -4,11 +4,13 @@ namespace Openthesia.Settings;
 
 public static class MidiPathsManager
 {
+    /// <summary>
+    /// Downloads only: it is where midi files are collected in practice, and it keeps the app from
+    /// asking for the other folders macOS gates behind a consent prompt. Add more under Settings.
+    /// </summary>
     public static List<string> MidiPaths { get; private set; } = new()
     {
-        UserFolders.Documents,
         UserFolders.Downloads,
-        UserFolders.Music,
     };
 
     public static void LoadValidPaths(List<string> paths)
