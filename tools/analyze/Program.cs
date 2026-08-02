@@ -100,3 +100,60 @@ foreach (var n in piano.Where(n => n.NoteNumber == 53).OrderBy(n => n.Time))
     Console.WriteLine($"  F3 at tick {n.Time} (len {n.Length}) with " +
         string.Join(", ", together.Select(o => $"{(int)o.NoteNumber} at tick {o.Time} (dt {o.Time - n.Time})")));
 }
+
+
+// --- does the same figure keep changing hands? ---
+Console.WriteLine();
+Console.WriteLine("Hand flapping (identical pitch set at a later onset assigned to the other hand):");
+
+var onsetGroups = piano.Select((n, i) => (Note: n, IsRight: hands[i]))
+    .GroupBy(x => x.Note.Time)
+    .OrderBy(g => g.Key)
+    .Select(g => (Time: g.Key,
+                  Key: string.Join(",", g.Select(x => (int)x.Note.NoteNumber).OrderBy(p => p)),
+                  IsRight: g.First().IsRight,
+                  Mixed: g.Select(x => x.IsRight).Distinct().Count() > 1))
+    .ToList();
+
+var lastHand = new Dictionary<string, bool>();
+int flips = 0;
+int shownFlips = 0;
+foreach (var onset in onsetGroups)
+{
+    if (onset.Mixed) continue;
+    if (lastHand.TryGetValue(onset.Key, out bool previous) && previous != onset.IsRight)
+    {
+        flips++;
+        if (shownFlips++ < 6)
+            Console.WriteLine($"  [{onset.Key}] at {TimeConverter.ConvertTo<MetricTimeSpan>(onset.Time, tempoMap)} " +
+                $"switched to {(onset.IsRight ? "right" : "left")}");
+    }
+    lastHand[onset.Key] = onset.IsRight;
+}
+Console.WriteLine($"  total: {flips} of {onsetGroups.Count} onsets change the hand of a figure played before");
+
+Console.WriteLine();
+Console.WriteLine("First 16 onsets as the app colours them:");
+foreach (var onset in onsetGroups.Take(16))
+    Console.WriteLine($"  {TimeConverter.ConvertTo<MetricTimeSpan>(onset.Time, tempoMap),-12} [{onset.Key,-14}] -> {(onset.Mixed ? "split" : onset.IsRight ? "RIGHT" : "left ")}");
+
+
+// --- what the user sees when no channel is muted: the split runs over every instrument ---
+Console.WriteLine();
+Console.WriteLine("=== ALL TRACKS AUDIBLE (no channel muted) ===");
+var allNotes = tracked.Select(e => e.note).ToList();
+var allTracks = tracked.Select(e => e.trackIndex).ToList();
+var allHands = Openthesia.Core.Midi.HandSplitter.Split(allNotes, allTracks);
+Console.WriteLine($"  right {allHands.Count(h => h)}, left {allHands.Count - allHands.Count(h => h)}");
+
+var allOnsets = allNotes.Select((n, i) => (Note: n, IsRight: allHands[i]))
+    .GroupBy(x => x.Note.Time)
+    .OrderBy(g => g.Key)
+    .Take(14)
+    .ToList();
+foreach (var g in allOnsets)
+{
+    var parts = g.OrderBy(x => (int)x.Note.NoteNumber)
+        .Select(x => $"{(int)x.Note.NoteNumber}{(x.IsRight ? "R" : "l")}");
+    Console.WriteLine($"  {TimeConverter.ConvertTo<MetricTimeSpan>(g.Key, tempoMap),-12} {string.Join(" ", parts)}");
+}

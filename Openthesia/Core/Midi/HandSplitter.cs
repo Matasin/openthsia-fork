@@ -22,34 +22,49 @@ public static class HandSplitter
     {
         var hands = Enumerable.Repeat(true, notes.Count).ToList();
 
-        /* Muted channels are neither heard nor drawn, and letting drums or a bass line take part
-           would drag the split away from the voices that are actually being played. */
-        var audible = new List<int>();
+        /* Hands only mean anything inside one instrument. Splitting a bass line, a violin and a
+           piano part together drags the boundary somewhere none of them is actually played, and
+           the piano's own left hand ends up coloured as the right. Muted channels take no part
+           either, since they are neither heard nor drawn. */
+        var byChannel = new Dictionary<int, List<int>>();
         for (int i = 0; i < notes.Count; i++)
         {
-            if (!MidiChannels.IsMuted(notes[i].Channel))
+            if (MidiChannels.IsMuted(notes[i].Channel))
             {
-                audible.Add(i);
+                continue;
             }
+
+            int channel = notes[i].Channel;
+            if (!byChannel.TryGetValue(channel, out var indices))
+            {
+                byChannel[channel] = indices = new List<int>();
+            }
+            indices.Add(i);
         }
 
-        if (audible.Count == 0)
+        foreach (var indices in byChannel.Values)
         {
-            return hands;
-        }
+            var channelNotes = indices.Select(i => notes[i]).ToList();
 
-        var playedNotes = audible.Select(i => notes[i]).ToList();
-        var playedTracks = noteTracks.Count == notes.Count
-            ? audible.Select(i => noteTracks[i]).ToList()
-            : [];
+            // A part that fits under one hand is one hand, however its notes happen to cluster.
+            int range = channelNotes.Max(note => (int)note.NoteNumber)
+                        - channelNotes.Min(note => (int)note.NoteNumber);
+            if (range <= MaxHandSpan)
+            {
+                continue;
+            }
 
-        var split = SplitByGroup(playedNotes, playedTracks)
-                    ?? SplitByGroup(playedNotes, playedNotes.Select(note => (int)note.Channel).ToList())
-                    ?? SplitByVoiceLeading(playedNotes);
+            var channelTracks = noteTracks.Count == notes.Count
+                ? indices.Select(i => noteTracks[i]).ToList()
+                : [];
 
-        for (int i = 0; i < audible.Count; i++)
-        {
-            hands[audible[i]] = split[i];
+            var split = SplitByGroup(channelNotes, channelTracks)
+                        ?? SplitByVoiceLeading(channelNotes);
+
+            for (int i = 0; i < indices.Count; i++)
+            {
+                hands[indices[i]] = split[i];
+            }
         }
 
         return hands;
@@ -122,6 +137,9 @@ public static class HandSplitter
         var rightHeld = new List<(int Pitch, long End)>();
         var leftHeld = new List<(int Pitch, long End)>();
 
+        // The hand a figure was played with last time, so repeats of a bar keep their colour.
+        var lastHandOfFigure = new Dictionary<int, bool>();
+
         foreach (var onset in byOnset)
         {
             long time = onset.Key;
@@ -155,16 +173,24 @@ public static class HandSplitter
                 float centre = (lowest + highest) / 2f;
                 bool isRight;
 
-                if (rightReaches == leftReaches)
-                {
-                    isRight = rightReaches
-                        ? Math.Abs(centre - rightAnchor) <= Math.Abs(centre - leftAnchor)
-                        : spanIfRight <= spanIfLeft;
-                }
-                else
+                if (rightReaches != leftReaches)
                 {
                     isRight = rightReaches;
                 }
+                else if (!rightReaches)
+                {
+                    isRight = spanIfRight <= spanIfLeft;
+                }
+                else if (lastHandOfFigure.TryGetValue(lowest, out bool previousHand))
+                {
+                    isRight = previousHand;
+                }
+                else
+                {
+                    isRight = Math.Abs(centre - rightAnchor) <= Math.Abs(centre - leftAnchor);
+                }
+
+                lastHandOfFigure[lowest] = isRight;
 
                 foreach (var i in chord)
                 {
