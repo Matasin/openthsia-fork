@@ -12,6 +12,12 @@ public static class HandSplitter
     /// <summary>Two voices whose registers overlap this closely are not a hand separation.</summary>
     private const float MinimumMeanPitchGap = 4f;
 
+    /// <summary>Widest interval one hand is asked to cover, an octave plus a major second.</summary>
+    private const int MaxHandSpan = 14;
+
+    /// <summary>How fast a hand's centre follows what it has just played.</summary>
+    private const float AnchorFollow = 0.4f;
+
     public static List<bool> Split(IReadOnlyList<Note> notes, IReadOnlyList<int> noteTracks)
     {
         var hands = Enumerable.Repeat(true, notes.Count).ToList();
@@ -39,7 +45,7 @@ public static class HandSplitter
 
         var split = SplitByGroup(playedNotes, playedTracks)
                     ?? SplitByGroup(playedNotes, playedNotes.Select(note => (int)note.Channel).ToList())
-                    ?? SplitByPitch(playedNotes);
+                    ?? SplitByVoiceLeading(playedNotes);
 
         for (int i = 0; i < audible.Count; i++)
         {
@@ -84,6 +90,105 @@ public static class HandSplitter
 
         int rightGroup = ordered[1].Group;
         return groups.Select(group => group == rightGroup).ToList();
+    }
+
+    /// <summary>
+    /// Walks the piece in time and keeps a moving centre for each hand. A single register boundary
+    /// for the whole piece cannot follow an accompaniment that climbs into the melody's range, and
+    /// it cannot split an octave doubling, which is what leaves four notes stacked in one hand.
+    /// </summary>
+    private static List<bool> SplitByVoiceLeading(IReadOnlyList<Note> notes)
+    {
+        var seed = SplitByPitch(notes);
+        var hands = new bool[notes.Count];
+
+        var rightSeed = notes.Where((_, i) => seed[i]).Select(n => (float)n.NoteNumber).ToList();
+        var leftSeed = notes.Where((_, i) => !seed[i]).Select(n => (float)n.NoteNumber).ToList();
+
+        // A piece that never needs two hands keeps the register split, which already answered that.
+        if (leftSeed.Count == 0 || rightSeed.Count == 0)
+        {
+            return seed;
+        }
+
+        float rightAnchor = rightSeed.Average();
+        float leftAnchor = leftSeed.Average();
+
+        var byOnset = Enumerable.Range(0, notes.Count)
+            .GroupBy(i => notes[i].Time)
+            .OrderBy(group => group.Key);
+
+        foreach (var onset in byOnset)
+        {
+            var chord = onset.OrderBy(i => notes[i].NoteNumber).ToList();
+            int lowest = notes[chord[0]].NoteNumber;
+            int highest = notes[chord[^1]].NoteNumber;
+
+            if (highest - lowest > MaxHandSpan)
+            {
+                // Too wide for one hand, so it has to be two: cut at the widest gap that leaves
+                // both halves playable, which is where an octave doubling naturally separates.
+                int cut = WidestPlayableGap(notes, chord);
+                for (int i = 0; i < chord.Count; i++)
+                {
+                    hands[chord[i]] = i > cut;
+                }
+            }
+            else
+            {
+                // Fits one hand, so it belongs to whichever hand is currently nearer.
+                float centre = (lowest + highest) / 2f;
+                bool isRight = Math.Abs(centre - rightAnchor) <= Math.Abs(centre - leftAnchor);
+                foreach (var i in chord)
+                {
+                    hands[i] = isRight;
+                }
+            }
+
+            UpdateAnchor(notes, chord, hands, isRightHand: true, ref rightAnchor);
+            UpdateAnchor(notes, chord, hands, isRightHand: false, ref leftAnchor);
+        }
+
+        return hands.ToList();
+    }
+
+    /// <summary>Index after which the chord is handed to the right hand.</summary>
+    private static int WidestPlayableGap(IReadOnlyList<Note> notes, List<int> chord)
+    {
+        int best = 0;
+        int bestGap = -1;
+
+        for (int i = 0; i < chord.Count - 1; i++)
+        {
+            int lowSpan = notes[chord[i]].NoteNumber - notes[chord[0]].NoteNumber;
+            int highSpan = notes[chord[^1]].NoteNumber - notes[chord[i + 1]].NoteNumber;
+            if (lowSpan > MaxHandSpan || highSpan > MaxHandSpan)
+            {
+                continue;
+            }
+
+            int gap = notes[chord[i + 1]].NoteNumber - notes[chord[i]].NoteNumber;
+            if (gap > bestGap)
+            {
+                bestGap = gap;
+                best = i;
+            }
+        }
+
+        return best;
+    }
+
+    private static void UpdateAnchor(IReadOnlyList<Note> notes, List<int> chord, bool[] hands,
+        bool isRightHand, ref float anchor)
+    {
+        var assigned = chord.Where(i => hands[i] == isRightHand).ToList();
+        if (assigned.Count == 0)
+        {
+            return;
+        }
+
+        float mean = (float)assigned.Average(i => (int)notes[i].NoteNumber);
+        anchor = anchor * (1 - AnchorFollow) + mean * AnchorFollow;
     }
 
     /// <summary>
