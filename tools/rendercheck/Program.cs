@@ -4,6 +4,7 @@ using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Veldrid;
 using Veldrid.StartupUtilities;
+using Melanchall.DryWetMidi.Interaction;
 using Openthesia.Core;
 using Openthesia.Core.Midi;
 using Openthesia.Enums;
@@ -41,22 +42,27 @@ var outDir = Path.GetFullPath(args.Length > 0 ? args[0] : ".");
 var midiPath = args.Length > 1 ? args[1] : null;
 Directory.CreateDirectory(outDir);
 
+void Frame()
+{
+    var snapshot = window.PumpEvents();
+    controller.Update(1f / 60f, snapshot);
+    app.OnUpdate();
+
+    cl.Begin();
+    cl.SetFramebuffer(framebuffer);
+    cl.ClearColorTarget(0, new RgbaFloat(0.45f, 0.55f, 0.6f, 1f));
+    controller.Render(gd, cl);
+    cl.End();
+    gd.SubmitCommands(cl);
+    gd.WaitForIdle();
+}
+
 void Capture(string name)
 {
     // A few frames so animated widgets and the font atlas settle.
     for (int frame = 0; frame < 10; frame++)
     {
-        var snapshot = window.PumpEvents();
-        controller.Update(1f / 60f, snapshot);
-        app.OnUpdate();
-
-        cl.Begin();
-        cl.SetFramebuffer(framebuffer);
-        cl.ClearColorTarget(0, new RgbaFloat(0.45f, 0.55f, 0.6f, 1f));
-        controller.Render(gd, cl);
-        cl.End();
-        gd.SubmitCommands(cl);
-        gd.WaitForIdle();
+        Frame();
     }
 
     cl.Begin();
@@ -115,7 +121,7 @@ if (midiPath != null)
         "SetupMode", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
     setupMode.Invoke(null, new object[] { false, false });
 
-    MidiPlayer.Playback.MoveToTime(new Melanchall.DryWetMidi.Interaction.MetricTimeSpan(0, 0, 2));
+    MidiPlayer.Playback.MoveToTime(new MetricTimeSpan(0, 0, 2));
     Console.WriteLine($"Auto split, all channels: right={LeftRightData.S_IsRightNote.Count(x => x)} left={LeftRightData.S_IsRightNote.Count(x => !x)}");
     Capture("05-playback-all-tracks");
 
@@ -124,4 +130,58 @@ if (midiPath != null)
     LeftRightData.S_IsRightNote = HandSplitter.Split(MidiFileData.Notes, MidiFileData.NoteTracks);
     Console.WriteLine($"Auto split, piano only: right={LeftRightData.S_IsRightNote.Count(x => x)} left={LeftRightData.S_IsRightNote.Count(x => !x)}");
     Capture("06-playback-piano-only");
+
+    // ---- learning mode must stop on every note until it is played ----
+    MidiChannels.UnmuteAll();
+    setupMode.Invoke(null, new object[] { true, false });
+    Capture("07-learning-mode");
+
+    var tempoMap = MidiFileData.TempoMap;
+    var expectedPositions = MidiFileData.Notes
+        .Select(note => MathF.Round((float)note.TimeAs<MetricTimeSpan>(tempoMap).TotalSeconds
+                                    * Openthesia.Core.ScreenCanvasControls.FallSpeedVal * 100f, 2))
+        .Distinct()
+        .OrderBy(x => x)
+        .ToList();
+    int expectedStops = expectedPositions.Count;
+    var seenPositions = new List<float>();
+
+    MidiPlayer.Playback.MoveToStart();
+    MidiPlayer.Timer = 0;
+    MidiPlayer.StartTimer();
+
+    int stops = 0;
+    var pressedKeys = Openthesia.Core.IOHandle.PressedKeys;
+
+    int holdFrames = 0;
+    float endOfPiece = expectedPositions.Last() + 20f;
+    for (int frame = 0; frame < 6000 && MidiPlayer.Timer <= endOfPiece; frame++)
+    {
+        Frame();
+
+        // a real player keeps the key down for a while, so the note is not asked for twice
+        if (holdFrames > 0)
+        {
+            if (--holdFrames == 0) pressedKeys.Clear();
+            continue;
+        }
+
+        if (MidiPlayer.IsTimerRunning)
+            continue;
+
+        stops++;
+        seenPositions.Add(MidiPlayer.Timer);
+        for (int key = 0; key < 128; key++) pressedKeys.Add(key);
+        holdFrames = 6;
+    }
+
+    pressedKeys.Clear();
+    MidiPlayer.StopTimer();
+    MidiPlayer.Playback.Stop();
+    var missed = expectedPositions
+        .Where(expected => !seenPositions.Any(seen => Math.Abs(seen - expected) <= 7f))
+        .ToList();
+    Console.WriteLine($"Learning mode: stopped on {stops} of {expectedStops} note positions " +
+        $"({100.0 * stops / expectedStops:F1}%)");
+    Console.WriteLine($"  missed positions: {(missed.Count == 0 ? "none" : string.Join(", ", missed))}");
 }

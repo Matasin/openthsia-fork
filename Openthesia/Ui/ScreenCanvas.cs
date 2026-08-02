@@ -34,6 +34,10 @@ public class ScreenCanvas
     private static bool _comboFallSpeed;
     private static bool _comboPlaybackSpeed;
     private static bool _comboChannels;
+
+    private const float MinPlaybackSpeed = 0.25f;
+    private const float MaxPlaybackSpeed = 2f;
+    private const float PlaybackSpeedStep = 0.05f;
     private static bool _comboSoundFont;
     private static bool _comboPlugins;
 
@@ -951,8 +955,31 @@ public class ScreenCanvas
             else
                 _comboPlaybackSpeed = false;
         }
+        else
+        {
+            DrawLearningTempoSlider();
+        }
 
         DrawChannelsDropdown();
+    }
+
+    /// <summary>
+    /// Learning mode hides both speed dropdowns, but slowing a piece down is exactly what practising
+    /// it needs, so it gets a finer grained control of its own.
+    /// </summary>
+    private static void DrawLearningTempoSlider()
+    {
+        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X,
+            CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(110)).Y));
+
+        float speed = (float)MidiPlayer.Playback.Speed;
+        ImGui.SetNextItemWidth(ImGuiUtils.FixedSize(new Vector2(180)).X);
+        if (ImGui.SliderFloat("##Learning tempo", ref speed, MinPlaybackSpeed, MaxPlaybackSpeed, "%.2fx",
+                ImGuiSliderFlags.AlwaysClamp))
+        {
+            MidiPlayer.Playback.Speed = MathF.Round(speed / PlaybackSpeedStep) * PlaybackSpeedStep;
+        }
+        Drawings.Tooltip("Tempo of the piece while practising");
     }
 
     /// <summary>
@@ -964,7 +991,7 @@ public class ScreenCanvas
         if (!MidiChannels.HasMultipleChannels)
             return;
 
-        float offsetY = IsLearningMode ? 110 : 200;
+        float offsetY = IsLearningMode ? 155 : 200;
         ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X,
             CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(offsetY)).Y));
 
