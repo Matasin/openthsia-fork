@@ -27,6 +27,7 @@ public static class MidiFileHandler
 
         MidiFileData.MidiFile = midiFile;
         MidiFileData.TempoMap = midiFile.GetTempoMap();
+        MidiPlayer.SoundFontEngine?.ResetChannels(); // instruments the previous file selected must not stick
 
         /* Built per track instead of MidiFile.GetNotes() so every note keeps the track it came from;
            the rest of the app indexes into this exact order. */

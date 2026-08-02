@@ -44,6 +44,14 @@ if [[ ! -f "$SDL_CACHE/lib/libsdl2.dylib" ]]; then
 fi
 cp "$SDL_CACHE/lib/libsdl2.dylib" "$PAYLOAD/libsdl2.dylib"
 
+# ---------------------------------------------------------------- soundfonts
+# MeltySynth has no sound of its own; anything staged in ./soundfonts ships with the app.
+mkdir -p "$PAYLOAD/SoundFonts"
+if compgen -G "$ROOT/soundfonts/*.sf2" > /dev/null; then
+  cp "$ROOT"/soundfonts/*.sf2 "$PAYLOAD/SoundFonts/"
+  echo "==> Bundled $(ls "$ROOT"/soundfonts/*.sf2 | wc -l | tr -d ' ') soundfont(s)"
+fi
+
 # ---------------------------------------------------------------- bundle metadata
 if [[ -f "$ROOT/Openthesia/logo.ico" ]]; then
   echo "==> Generating icon"

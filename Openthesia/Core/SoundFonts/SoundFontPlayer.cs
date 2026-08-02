@@ -142,6 +142,35 @@ public class SoundFontPlayer
         _synthesizer.NoteOffAll(channel, false);
     }
 
+    public void StopAllNotes()
+    {
+        if (CoreSettings.SoundEngine != SoundEngine.SoundFonts)
+            return;
+
+        _synthesizer.NoteOffAll(false);
+    }
+
+    /// <summary>
+    /// Forwards a channel message (program change, control change, pitch bend) to the synthesizer,
+    /// which is what gives every track of a midi file its own instrument.
+    /// </summary>
+    public void ProcessMidiMessage(int channel, int command, int data1, int data2)
+    {
+        if (CoreSettings.SoundEngine != SoundEngine.SoundFonts)
+            return;
+
+        _synthesizer.ProcessMidiMessage(channel, command, data1, data2);
+    }
+
+    /// <summary>Drops the instruments and controllers a previous file selected.</summary>
+    public void ResetChannels()
+    {
+        if (CoreSettings.SoundEngine != SoundEngine.SoundFonts)
+            return;
+
+        _synthesizer.Reset();
+    }
+
     public void Dispose()
     {
         MidiPlayer.SoundFontEngine?.WaveOut?.Dispose();

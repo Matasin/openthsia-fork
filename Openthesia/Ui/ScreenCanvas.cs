@@ -764,7 +764,7 @@ public class ScreenCanvas
             // STOP BUTTON
             if (ImGui.Button($"{FontAwesome6.Stop}", new(ImGuiUtils.FixedSize(new Vector2(50)).X, ImGui.GetWindowSize().Y)) || ImGui.IsKeyPressed(ImGuiKey.Backspace, false))
             {
-                MidiPlayer.SoundFontEngine?.StopAllNote(0);
+                IOHandle.ReleaseHeldNotes();
                 MidiPlayer.Playback.Stop();
                 MidiPlayer.Playback.MoveToStart();
                 MidiPlayer.IsTimerRunning = false;
@@ -789,7 +789,7 @@ public class ScreenCanvas
                         break;
                     case RecorderStatus.Recording:
                         ScreenRecorder.EndRecording();
-                        MidiPlayer.SoundFontEngine?.StopAllNote(0);
+                        IOHandle.ReleaseHeldNotes();
                         MidiPlayer.Playback.Stop();
                         MidiPlayer.Playback.MoveToStart();
                         MidiPlayer.IsTimerRunning = false;
@@ -979,7 +979,7 @@ public class ScreenCanvas
             if (ImGui.Checkbox($"{channel.Channel + 1}. {channel.Name}##channel{channel.Channel}", ref isAudible))
             {
                 MidiChannels.SetMuted(channel.Channel, !isAudible);
-                MidiPlayer.SoundFontEngine?.StopAllNote(0); // a note sounding when its channel goes quiet would hang
+                IOHandle.ReleaseHeldNotes(); // a note sounding when its channel goes quiet would hang
                 ReapplyAutoHandSplit();
             }
 
@@ -989,7 +989,7 @@ public class ScreenCanvas
             if (ImGui.SmallButton($"Solo##solo{channel.Channel}"))
             {
                 MidiChannels.Solo(channel.Channel);
-                MidiPlayer.SoundFontEngine?.StopAllNote(0);
+                IOHandle.ReleaseHeldNotes();
                 ReapplyAutoHandSplit();
             }
         }
@@ -1101,7 +1101,7 @@ public class ScreenCanvas
                     {
                         if (ImGui.Selectable(Path.GetFileNameWithoutExtension(soundFontPath)))
                         {
-                            MidiPlayer.SoundFontEngine?.StopAllNote(0);
+                            IOHandle.ReleaseHeldNotes();
                             SoundFontPlayer.LoadSoundFont(soundFontPath);
                         }
                     }

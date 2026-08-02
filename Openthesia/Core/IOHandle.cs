@@ -12,14 +12,24 @@ namespace Openthesia.Core;
 
 public static class IOHandle
 {
+    private const int SustainPedalController = 64;
+
+    // Status bytes of the channel messages MeltySynth understands, channel nibble excluded.
+    private const int ControlChangeCommand = 0xB0;
+    private const int ProgramChangeCommand = 0xC0;
+    private const int PitchBendCommand = 0xE0;
+
     public static List<int> PressedKeys { get; private set; } = new();
 
     public static List<NoteRect> NoteRects = new();
 
-    private static HashSet<int> _sustainedNotes = new(); // Keeps track of sustained notes
+    /// <summary>Notes whose release a sustain pedal is holding back, per channel.</summary>
+    private static readonly HashSet<(int Channel, int Note)> _sustainedNotes = new();
 
-    private static bool _sustainPedalActive = false;
-    public static bool SustainPedalActive => _sustainPedalActive;
+    /// <summary>Sustain is per channel: a pedal in the string part must not hold the piano.</summary>
+    private static readonly HashSet<int> _sustainingChannels = new();
+
+    public static bool SustainPedalActive => _sustainingChannels.Count > 0;
 
     public struct NoteRect
     {
@@ -32,13 +42,13 @@ public static class IOHandle
         public float FinalTime;
     }
 
-    private static void OnKeyPressed(SevenBitNumber noteNumber, SevenBitNumber velocity, bool isBlack)
+    private static void OnKeyPressed(int channel, SevenBitNumber noteNumber, SevenBitNumber velocity, bool isBlack)
     {
         // Check if sustain pedal is active
-        if (_sustainPedalActive)
+        if (_sustainingChannels.Contains(channel))
         {
             // add to sustained notes
-            _sustainedNotes.Add(noteNumber);
+            _sustainedNotes.Add((channel, noteNumber));
         }
 
         if (WindowsManager.Window == Enums.Windows.PlayMode)
@@ -54,33 +64,33 @@ public static class IOHandle
             NoteRects.Add(note);
         }
 
-        MidiPlayer.SoundFontEngine?.PlayNote(0, noteNumber, velocity);
+        MidiPlayer.SoundFontEngine?.PlayNote(channel, noteNumber, velocity);
         PressedKeys.Add(noteNumber);
     }
 
-    private static void OnKeyReleased(SevenBitNumber noteNumber)
+    private static void OnKeyReleased(int channel, SevenBitNumber noteNumber)
     {
-        if (_sustainPedalActive)
+        if (_sustainingChannels.Contains(channel))
         {
             // If sustain pedal is active, don't stop the note immediately
-            _sustainedNotes.Add(noteNumber);
+            _sustainedNotes.Add((channel, noteNumber));
         }
         else
         {
             // If sustain pedal is not active, stop the note immediately
-            //MidiPlayer.RealTimeSoundFontPlayer.Synthesizer.ProcessMidiMessage(0, 128, noteNumber, ev.Velocity);
-            MidiPlayer.SoundFontEngine?.StopNote(0, noteNumber);
+            MidiPlayer.SoundFontEngine?.StopNote(channel, noteNumber);
         }
 
         if (WindowsManager.Window == Enums.Windows.PlayMode)
         {
             int index = NoteRects.FindIndex(x => x.KeyNum == noteNumber && !x.WasReleased);
-            var n = NoteRects[index];
-            //var n = NoteRects.Find(x => x.KeyNum == noteNumber && !x.WasReleased);
-            //var n = NoteRects[NoteRects.Count - 1];
-            n.WasReleased = true;
-            n.FinalTime = n.Time;
-            NoteRects[index] = n;
+            if (index >= 0)
+            {
+                var n = NoteRects[index];
+                n.WasReleased = true;
+                n.FinalTime = n.Time;
+                NoteRects[index] = n;
+            }
         }
 
         PressedKeys.Remove(noteNumber);
@@ -91,40 +101,83 @@ public static class IOHandle
         SevenBitNumber velocity = ev.Velocity;
         if (CoreSettings.VelocityZeroIsNoteOff && velocity == 0)
         {
-            OnKeyReleased(ev.NoteNumber);
+            OnKeyReleased(ev.Channel, ev.NoteNumber);
         }
         else
         {
             bool isBlack = ev.GetNoteName().ToString().EndsWith("Sharp");
-            OnKeyPressed(ev.NoteNumber, velocity, isBlack);
+            OnKeyPressed(ev.Channel, ev.NoteNumber, velocity, isBlack);
         }
     }
 
     private static void OnNoteOff(NoteOffEvent ev)
     {
-        OnKeyReleased(ev.NoteNumber);
+        OnKeyReleased(ev.Channel, ev.NoteNumber);
     }
 
-    private static void OnSustainPedalOn()
+    private static void OnSustainPedalOff(int channel)
     {
-        _sustainPedalActive = true;
-    }
+        _sustainingChannels.Remove(channel);
 
-    private static void OnSustainPedalOff()
-    {
-        _sustainPedalActive = false;
         // Stop all sustained notes when the sustain pedal is released
-        foreach (var note in _sustainedNotes)
+        var released = _sustainedNotes.Where(note => note.Channel == channel).ToList();
+        foreach (var note in released)
         {
-            MidiPlayer.SoundFontEngine?.StopNote(0, note);
+            MidiPlayer.SoundFontEngine?.StopNote(note.Channel, note.Note);
+            _sustainedNotes.Remove(note);
         }
-        _sustainedNotes.Clear();
+    }
+
+    private static void OnControlChange(ControlChangeEvent ev)
+    {
+        if (ev.ControlNumber == SustainPedalController)
+        {
+            // Openthesia holds the note-offs back itself, so this one is not forwarded to the synth.
+            if (ev.ControlValue > 63)
+            {
+                _sustainingChannels.Add(ev.Channel);
+            }
+            else
+            {
+                OnSustainPedalOff(ev.Channel);
+            }
+            return;
+        }
+
+        // Volume, pan and expression are what make a multi-track file sound like a mix.
+        MidiPlayer.SoundFontEngine?.ProcessMidiMessage(ev.Channel, ControlChangeCommand, ev.ControlNumber, ev.ControlValue);
+    }
+
+    /// <summary>
+    /// Routes an event to the synthesizer on its own channel, so every track of a file keeps the
+    /// instrument it was written for instead of coming out as one patch.
+    /// </summary>
+    private static void HandleMidiEvent(MidiEvent midiEvent)
+    {
+        switch (midiEvent)
+        {
+            case NoteOnEvent noteOn:
+                OnNoteOn(noteOn);
+                break;
+            case NoteOffEvent noteOff:
+                OnNoteOff(noteOff);
+                break;
+            case ControlChangeEvent controlChange:
+                OnControlChange(controlChange);
+                break;
+            case ProgramChangeEvent programChange:
+                MidiPlayer.SoundFontEngine?.ProcessMidiMessage(programChange.Channel, ProgramChangeCommand,
+                    programChange.ProgramNumber, 0);
+                break;
+            case PitchBendEvent pitchBend:
+                MidiPlayer.SoundFontEngine?.ProcessMidiMessage(pitchBend.Channel, PitchBendCommand,
+                    pitchBend.PitchValue & 0x7F, (pitchBend.PitchValue >> 7) & 0x7F);
+                break;
+        }
     }
 
     public static void OnEventReceived(object sender, MidiEventReceivedEventArgs e)
     {
-        var eType = e.Event.EventType;
-
 #if OT_WINDOWS
         if (CoreSettings.SoundEngine == Enums.SoundEngine.Plugins)
         {
@@ -132,29 +185,7 @@ public static class IOHandle
         }
 #endif
 
-        switch (eType)
-        {
-            case MidiEventType.NoteOn:
-                OnNoteOn((NoteOnEvent)e.Event);
-                break;
-            case MidiEventType.NoteOff:
-                OnNoteOff((NoteOffEvent)e.Event);
-                break;
-            case MidiEventType.ControlChange:
-                var controlChangeEvent = (ControlChangeEvent)e.Event;
-                if (controlChangeEvent.ControlNumber == 64) // 64 is the sustain pedal
-                {
-                    if (controlChangeEvent.ControlValue > 63)  // Sustain pedal ON (value greater than 63)
-                    {
-                        OnSustainPedalOn();
-                    }
-                    else  // Sustain pedal OFF (value <= 63)
-                    {
-                        OnSustainPedalOff();
-                    }
-                }
-                break;
-        }
+        HandleMidiEvent(e.Event);
     }
 
     public static void OnEventReceived(object sender, MidiEventPlayedEventArgs e)
@@ -170,31 +201,16 @@ public static class IOHandle
         }
 #endif
 
-        var eType = e.Event.EventType;
+        HandleMidiEvent(e.Event);
+    }
 
-        switch (eType)
-        {
-            case MidiEventType.NoteOn:
-                OnNoteOn((NoteOnEvent)e.Event);
-                break;
-            case MidiEventType.NoteOff:
-                OnNoteOff((NoteOffEvent)e.Event);
-                break;
-            case MidiEventType.ControlChange:
-                var controlChangeEvent = (ControlChangeEvent)e.Event;
-                if (controlChangeEvent.ControlNumber == 64) // 64 is the sustain pedal
-                {
-                    if (controlChangeEvent.ControlValue > 63)  // Sustain pedal ON (value greater than 63)
-                    {
-                        OnSustainPedalOn();
-                    }
-                    else  // Sustain pedal OFF (value <= 63)
-                    {
-                        OnSustainPedalOff();
-                    }
-                }
-                break;
-        }
+    /// <summary>Silences everything the synthesizer is holding, on every channel.</summary>
+    public static void ReleaseHeldNotes()
+    {
+        _sustainedNotes.Clear();
+        _sustainingChannels.Clear();
+        PressedKeys.Clear();
+        MidiPlayer.SoundFontEngine?.StopAllNotes();
     }
 
     public static void OnEventSent(object sender, MidiEventSentEventArgs e)

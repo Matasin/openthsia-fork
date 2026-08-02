@@ -364,3 +364,6 @@ FodyWeavers.xsd
 
 # macOS bundle output
 build/
+
+# soundfonts staged into the bundle, too large to track
+soundfonts/
