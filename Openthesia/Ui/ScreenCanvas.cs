@@ -296,7 +296,7 @@ public class ScreenCanvas
                        line by the first check, so a window that stops at the line never catches it. */
                     if (py2 >= PianoRenderer.P.Y - triggerWindow && py2 <= PianoRenderer.P.Y + triggerWindow)
                     {
-                        if (IsNoteEnabled(index) && !IOHandle.PressedKeys.Contains(note.NoteNumber))
+                        if (IsNoteEnabled(index) && !IOHandle.IsKeyStruck(note.NoteNumber))
                         {
                             missingNote = true;
                             MidiPlayer.StopTimer();
@@ -540,6 +540,9 @@ public class ScreenCanvas
         }
         if (IsLearningMode && !MidiPlayer.IsTimerRunning && !missingNote)
         {
+            /* The keys that answered this note are now used up. Holding one of them down must not
+               answer the next note on the same key: that one has to be struck again. */
+            IOHandle.SpendStruckKeys();
             MidiPlayer.StartTimer();
             MidiPlayer.Playback.Start();
         }

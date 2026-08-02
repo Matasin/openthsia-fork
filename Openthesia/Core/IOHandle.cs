@@ -21,6 +21,25 @@ public static class IOHandle
 
     public static List<int> PressedKeys { get; private set; } = new();
 
+    /// <summary>
+    /// Keys that have already answered a note practice mode was waiting for. A repeated note has to
+    /// be struck again, so a key still held from the note before does not count as playing it.
+    /// </summary>
+    private static readonly HashSet<int> _spentKeys = new();
+
+    /// <summary>True when the key is down and has not already been used to satisfy a note.</summary>
+    public static bool IsKeyStruck(int noteNumber) =>
+        PressedKeys.Contains(noteNumber) && !_spentKeys.Contains(noteNumber);
+
+    /// <summary>Marks everything currently held as used, once the notes it answered are behind us.</summary>
+    public static void SpendStruckKeys()
+    {
+        foreach (var key in PressedKeys)
+        {
+            _spentKeys.Add(key);
+        }
+    }
+
     public static List<NoteRect> NoteRects = new();
 
     /// <summary>Notes whose release a sustain pedal is holding back, per channel.</summary>
@@ -66,6 +85,7 @@ public static class IOHandle
 
         MidiPlayer.SoundFontEngine?.PlayNote(channel, noteNumber, velocity);
         PressedKeys.Add(noteNumber);
+        _spentKeys.Remove(noteNumber); // a fresh strike, whatever the key answered before
     }
 
     private static void OnKeyReleased(int channel, SevenBitNumber noteNumber)
@@ -94,6 +114,10 @@ public static class IOHandle
         }
 
         PressedKeys.Remove(noteNumber);
+        if (!PressedKeys.Contains(noteNumber))
+        {
+            _spentKeys.Remove(noteNumber);
+        }
     }
 
     private static void OnNoteOn(NoteOnEvent ev)
@@ -210,6 +234,7 @@ public static class IOHandle
         _sustainedNotes.Clear();
         _sustainingChannels.Clear();
         PressedKeys.Clear();
+        _spentKeys.Clear();
         MidiPlayer.SoundFontEngine?.StopAllNotes();
     }
 
