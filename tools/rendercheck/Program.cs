@@ -121,7 +121,9 @@ if (midiPath != null)
         "SetupMode", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
     setupMode.Invoke(null, new object[] { false, false });
 
-    MidiPlayer.Playback.MoveToTime(new MetricTimeSpan(0, 0, 2));
+    int seekMs = int.TryParse(Environment.GetEnvironmentVariable("RC_SEEK_MS"), out var ms) ? ms : 2000;
+    MidiPlayer.Playback.MoveToTime(new MetricTimeSpan(0, 0, 0, seekMs));
+    MidiPlayer.Timer = seekMs / 1000f * 100f * Openthesia.Core.ScreenCanvasControls.FallSpeedVal;
     Console.WriteLine($"Auto split, all channels: right={LeftRightData.S_IsRightNote.Count(x => x)} left={LeftRightData.S_IsRightNote.Count(x => !x)}");
     Capture("05-playback-all-tracks");
 

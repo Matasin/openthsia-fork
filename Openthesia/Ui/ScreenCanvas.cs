@@ -78,14 +78,30 @@ public class ScreenCanvas
         return a + (b - a) * t;
     }
     
+    /// <summary>Everything outside the part being practised: heard, shown faintly, never waited for.</summary>
+    private static readonly Vector4 _backingNoteCol = new(0.42f, 0.47f, 0.56f, 0.55f);
+
+    private static bool IsBackingNote(int index) =>
+        !MidiChannels.IsPractice(MidiFileData.Notes[index].Channel);
+
     private static bool IsNoteEnabled(int index)
     {
+        if (IsBackingNote(index))
+        {
+            return false;
+        }
+
         return LeftRightData.S_IsRightNote[index] && RightHandActive ||
                !LeftRightData.S_IsRightNote[index] && LeftHandActive;
     }
 
     private static Vector4 GetNoteColor(int index)
     {
+        if (IsBackingNote(index))
+        {
+            return _backingNoteCol;
+        }
+
         if (LeftRightData.S_IsRightNote[index])
         {
             return RightHandActive ? ThemeManager.RightHandCol : ThemeManager.MainBgCol;
@@ -95,7 +111,9 @@ public class ScreenCanvas
 
     private static uint GetSharpColor(int index)
     {
-        var color = IsNoteEnabled(index) ? ImGuiUtils.DarkenColor(GetNoteColor(index), 0.4f) : ThemeManager.MainBgCol;
+        var color = IsBackingNote(index) || IsNoteEnabled(index)
+            ? ImGuiUtils.DarkenColor(GetNoteColor(index), 0.4f)
+            : ThemeManager.MainBgCol;
         return ImGui.GetColorU32(color);
     }
 
@@ -1021,6 +1039,17 @@ public class ScreenCanvas
 
             ImGui.SameLine();
             ImGui.TextDisabled($"{channel.NoteCount} notes");
+            ImGui.SameLine();
+            bool isPractice = MidiChannels.IsPractice(channel.Channel);
+            ImGui.BeginDisabled(isPractice);
+            if (ImGui.SmallButton($"{(isPractice ? FontAwesome6.Star : FontAwesome6.Hands)}##practice{channel.Channel}"))
+            {
+                MidiChannels.SetPracticeChannel(channel.Channel);
+                ReapplyAutoHandSplit();
+            }
+            ImGui.EndDisabled();
+            ImGui.SetItemTooltip("Play this part yourself; the rest becomes backing");
+
             ImGui.SameLine();
             if (ImGui.SmallButton($"Solo##solo{channel.Channel}"))
             {

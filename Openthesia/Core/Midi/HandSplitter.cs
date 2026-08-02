@@ -29,7 +29,9 @@ public static class HandSplitter
         var byChannel = new Dictionary<int, List<int>>();
         for (int i = 0; i < notes.Count; i++)
         {
-            if (MidiChannels.IsMuted(notes[i].Channel))
+            /* Only the part being practised gets hands. Backing instruments are drawn as backing,
+               and splitting them would drag the hand centres somewhere the piano is never played. */
+            if (MidiChannels.IsMuted(notes[i].Channel) || !MidiChannels.IsPractice(notes[i].Channel))
             {
                 continue;
             }

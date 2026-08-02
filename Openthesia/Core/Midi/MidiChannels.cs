@@ -17,6 +17,16 @@ public static class MidiChannels
 
     public static IReadOnlyList<MidiChannelInfo> Channels { get; private set; } = [];
 
+    /// <summary>
+    /// The part the user is playing. Everything else in the file is backing: it is heard and drawn
+    /// faintly, its notes are not coloured by hand and practice mode does not wait for them.
+    /// </summary>
+    public static int PracticeChannel { get; private set; } = -1;
+
+    public static bool IsPractice(int channel) => channel == PracticeChannel;
+
+    public static void SetPracticeChannel(int channel) => PracticeChannel = channel;
+
     public static bool HasMultipleChannels => Channels.Count > 1;
 
     public static bool IsMuted(int channel) => _muted.Contains(channel);
@@ -33,6 +43,8 @@ public static class MidiChannels
         {
             _muted.Remove(channel);
         }
+
+        KeepPracticeChannelAudible();
     }
 
     public static void UnmuteAll() => _muted.Clear();
@@ -48,6 +60,24 @@ public static class MidiChannels
                 _muted.Add(info.Channel);
             }
         }
+
+        PracticeChannel = channel;
+    }
+
+    /// <summary>Silencing the part being practised would leave nothing to play along with.</summary>
+    private static void KeepPracticeChannelAudible()
+    {
+        if (Channels.Count == 0 || (PracticeChannel >= 0 && !IsMuted(PracticeChannel)))
+        {
+            return;
+        }
+
+        var loudest = Channels
+            .Where(info => !IsMuted(info.Channel))
+            .OrderByDescending(info => info.NoteCount)
+            .FirstOrDefault();
+
+        PracticeChannel = loudest?.Channel ?? -1;
     }
 
     public static void Analyze(MidiFile midiFile, IEnumerable<Note> notes)
@@ -74,11 +104,15 @@ public static class MidiChannels
             .OrderBy(channel => channel)
             .Select(channel => new MidiChannelInfo(channel, NameOf(channel, programs), counts[channel]))
             .ToList();
+
+        // The busiest part is the one an arrangement is built around, so start there.
+        PracticeChannel = Channels.OrderByDescending(info => info.NoteCount).FirstOrDefault()?.Channel ?? -1;
     }
 
     public static void Reset()
     {
         Channels = [];
+        PracticeChannel = -1;
         _muted.Clear();
     }
 
