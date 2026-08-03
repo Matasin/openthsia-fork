@@ -22,23 +22,13 @@ public static class IOHandle
     public static List<int> PressedKeys { get; private set; } = new();
 
     /// <summary>
-    /// Keys that have already answered a note practice mode was waiting for. A repeated note has to
-    /// be struck again, so a key still held from the note before does not count as playing it.
+    /// How many times each key has been struck. Practice mode answers a note with one strike, so a
+    /// note that follows another on the same key needs the count to have gone up: a key held down
+    /// from the note before cannot carry the next one.
     /// </summary>
-    private static readonly HashSet<int> _spentKeys = new();
+    private static readonly Dictionary<int, int> _strikeCounts = new();
 
-    /// <summary>True when the key is down and has not already been used to satisfy a note.</summary>
-    public static bool IsKeyStruck(int noteNumber) =>
-        PressedKeys.Contains(noteNumber) && !_spentKeys.Contains(noteNumber);
-
-    /// <summary>Marks everything currently held as used, once the notes it answered are behind us.</summary>
-    public static void SpendStruckKeys()
-    {
-        foreach (var key in PressedKeys)
-        {
-            _spentKeys.Add(key);
-        }
-    }
+    public static int StrikeCount(int noteNumber) => _strikeCounts.GetValueOrDefault(noteNumber);
 
     public static List<NoteRect> NoteRects = new();
 
@@ -85,7 +75,7 @@ public static class IOHandle
 
         MidiPlayer.SoundFontEngine?.PlayNote(channel, noteNumber, velocity);
         PressedKeys.Add(noteNumber);
-        _spentKeys.Remove(noteNumber); // a fresh strike, whatever the key answered before
+        _strikeCounts[noteNumber] = _strikeCounts.GetValueOrDefault(noteNumber) + 1;
 
         if (ScreenCanvasControls.IsLearningMode)
         {
@@ -126,10 +116,6 @@ public static class IOHandle
         }
 
         PressedKeys.Remove(noteNumber);
-        if (!PressedKeys.Contains(noteNumber))
-        {
-            _spentKeys.Remove(noteNumber);
-        }
     }
 
     private static void OnNoteOn(NoteOnEvent ev)
@@ -246,7 +232,6 @@ public static class IOHandle
         _sustainedNotes.Clear();
         _sustainingChannels.Clear();
         PressedKeys.Clear();
-        _spentKeys.Clear();
         MidiPlayer.SoundFontEngine?.StopAllNotes();
     }
 

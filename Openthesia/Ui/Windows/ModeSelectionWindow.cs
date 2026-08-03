@@ -113,6 +113,7 @@ public class ModeSelectionWindow : ImGuiWindow
         MidiEditing.ReadData(); // a hands file the user saved overrides the guess
         MidiEditing.EnsureFingers();
         PracticeStats.Reset();
+        Ui.ScreenCanvas.ForgetStrikeClaims();
 
         // Map each note (possibly multiple at the same time/number) to its indices in the MIDI file
         LeftRightData.S_NoteIndexMap = new Dictionary<string, List<int>>();

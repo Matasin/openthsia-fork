@@ -92,6 +92,32 @@ public class ScreenCanvas
 
     public static bool NeedsRestrike(int noteNumber) => _keysNeedingRestrike.Contains(noteNumber);
 
+    /// <summary>Which note each key's current strike was spent on, so one strike answers one note.</summary>
+    private static readonly Dictionary<int, (int Strike, int NoteIndex)> _strikeClaims = new();
+
+    public static void ForgetStrikeClaims() => _strikeClaims.Clear();
+
+    /// <summary>
+    /// True when the key is down and its current strike either already answered this note or has not
+    /// answered any note yet. A note held over from the note before cannot answer again.
+    /// </summary>
+    public static bool IsAnsweredByStrike(int index, int noteNumber)
+    {
+        if (!IOHandle.PressedKeys.Contains(noteNumber))
+        {
+            return false;
+        }
+
+        int strike = IOHandle.StrikeCount(noteNumber);
+        if (_strikeClaims.TryGetValue(noteNumber, out var claim) && claim.Strike == strike)
+        {
+            return claim.NoteIndex == index;
+        }
+
+        _strikeClaims[noteNumber] = (strike, index);
+        return true;
+    }
+
     public static bool IsKeyAskedFor(int noteNumber) => _keysAskedFor.Contains(noteNumber);
 
     public static bool IsWrongKey(int noteNumber) =>
@@ -321,7 +347,7 @@ public class ScreenCanvas
 
                     if (hasArrived)
                     {
-                        if (IsNoteEnabled(index) && !IOHandle.IsKeyStruck(note.NoteNumber))
+                        if (IsNoteEnabled(index) && !IsAnsweredByStrike(index, note.NoteNumber))
                         {
                             if (IOHandle.PressedKeys.Contains(note.NoteNumber))
                             {
@@ -588,9 +614,6 @@ public class ScreenCanvas
         }
         if (IsLearningMode && !MidiPlayer.IsTimerRunning && !missingNote)
         {
-            /* The keys that answered this note are now used up. Holding one of them down must not
-               answer the next note on the same key: that one has to be struck again. */
-            IOHandle.SpendStruckKeys();
             MidiPlayer.StartTimer();
             MidiPlayer.Playback.Start();
         }
