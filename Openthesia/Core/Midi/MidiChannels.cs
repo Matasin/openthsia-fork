@@ -87,6 +87,16 @@ public static class MidiChannels
 
         // The busiest part is the one an arrangement is built around, so start there.
         PracticeChannel = Channels.OrderByDescending(info => info.NoteCount).FirstOrDefault()?.Channel ?? -1;
+
+        /* Only that part is played to begin with. An arrangement opening as a full band is the wrong
+           default for practising one instrument, and the backing is one tick away. */
+        foreach (var info in Channels)
+        {
+            if (info.Channel != PracticeChannel)
+            {
+                _muted.Add(info.Channel);
+            }
+        }
     }
 
     public static void Reset()
