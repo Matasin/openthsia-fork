@@ -153,31 +153,67 @@ if (midiPath != null)
     MidiPlayer.StartTimer();
 
     int stops = 0;
-    var pressedKeys = Openthesia.Core.IOHandle.PressedKeys;
 
-    int holdFrames = 0;
+    // real events, so the app's own idea of struck versus merely held is exercised
+    void SendAllKeys(bool down)
+    {
+        for (int key = 21; key <= 108; key++)
+        {
+            Melanchall.DryWetMidi.Core.MidiEvent midiEvent = down
+                ? new Melanchall.DryWetMidi.Core.NoteOnEvent(
+                    (Melanchall.DryWetMidi.Common.SevenBitNumber)key,
+                    (Melanchall.DryWetMidi.Common.SevenBitNumber)100)
+                : new Melanchall.DryWetMidi.Core.NoteOffEvent(
+                    (Melanchall.DryWetMidi.Common.SevenBitNumber)key,
+                    (Melanchall.DryWetMidi.Common.SevenBitNumber)0);
+            Openthesia.Core.IOHandle.OnEventReceived(null,
+                new Melanchall.DryWetMidi.Multimedia.MidiEventReceivedEventArgs(midiEvent));
+        }
+    }
+
+    float lastStopPosition = -999f;
     float endOfPiece = expectedPositions.Last() + 20f;
-    for (int frame = 0; frame < 6000 && MidiPlayer.Timer <= endOfPiece; frame++)
+    int framesStopped = 0;
+    bool keysDown = false;
+
+    for (int frame = 0; frame < 20000 && MidiPlayer.Timer <= endOfPiece; frame++)
     {
         Frame();
 
-        // a real player keeps the key down for a while, so the note is not asked for twice
-        if (holdFrames > 0)
+        if (MidiPlayer.IsTimerRunning)
         {
-            if (--holdFrames == 0) pressedKeys.Clear();
+            framesStopped = 0;
             continue;
         }
 
-        if (MidiPlayer.IsTimerRunning)
-            continue;
+        if (Math.Abs(MidiPlayer.Timer - lastStopPosition) > 0.001f)
+        {
+            stops++;
+            seenPositions.Add(MidiPlayer.Timer);
+            lastStopPosition = MidiPlayer.Timer;
+        }
 
-        stops++;
-        seenPositions.Add(MidiPlayer.Timer);
-        for (int key = 0; key < 128; key++) pressedKeys.Add(key);
-        holdFrames = 6;
+        /* A player who holds what they are told to hold and only re-strikes when the app keeps
+           asking. Holding through a repeated note is what used to lock the piece up. */
+        framesStopped++;
+        if (!keysDown)
+        {
+            SendAllKeys(down: true);
+            keysDown = true;
+        }
+        else if (framesStopped % 6 == 0)
+        {
+            SendAllKeys(down: false);
+            keysDown = false;
+        }
     }
 
-    pressedKeys.Clear();
+    bool reachedEnd = MidiPlayer.Timer > endOfPiece;
+    Console.WriteLine(reachedEnd
+        ? "Learning mode: played through to the end"
+        : $"Learning mode: STUCK at {MidiPlayer.Timer / 100f / Openthesia.Core.ScreenCanvasControls.FallSpeedVal:F1}s of music");
+
+    SendAllKeys(down: false);
     MidiPlayer.StopTimer();
     MidiPlayer.Playback.Stop();
     var missed = expectedPositions
