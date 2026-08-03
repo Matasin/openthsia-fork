@@ -1,4 +1,5 @@
-﻿using ImGuiNET;
+﻿using IconFonts;
+using ImGuiNET;
 using Openthesia.Core;
 #if OT_WINDOWS
 using Openthesia.Core.Plugins;
@@ -123,6 +124,45 @@ public class HomeWindow : ImGuiWindow
         }
     }
 
+    /// <summary>
+    /// Which keyboard Openthesia is listening to, and where it is sending. Worth a glance before
+    /// starting: a keyboard plugged in after the app started is not picked up on its own.
+    /// </summary>
+    private void DrawDeviceBadge()
+    {
+        string input = DevicesManager.IDevice?.Name ?? "no input";
+        string output = DevicesManager.ODevice?.Name ?? "no output";
+
+        using (AutoFont small = new(FontController.Font16_Icon12))
+        {
+            var padding = ImGuiUtils.FixedSize(new Vector2(12, 8));
+            float width = Math.Max(ImGui.CalcTextSize(input).X, ImGui.CalcTextSize(output).X)
+                          + ImGui.CalcTextSize($"{FontAwesome6.Keyboard}  ").X + padding.X * 2;
+            float height = ImGui.GetTextLineHeightWithSpacing() * 2 + padding.Y * 2;
+
+            var topRight = new Vector2(_io.DisplaySize.X - width - ImGuiUtils.FixedSize(new Vector2(20)).X,
+                ImGuiUtils.FixedSize(new Vector2(20)).Y);
+
+            var drawList = ImGui.GetWindowDrawList();
+            drawList.AddRectFilled(topRight, topRight + new Vector2(width, height),
+                ImGui.GetColorU32(ThemeManager.MainBgCol * 0.85f), 8f);
+
+            ImGui.SetCursorScreenPos(topRight + padding);
+            ImGui.TextDisabled($"{FontAwesome6.Keyboard}  {input}");
+            ImGui.SetCursorScreenPos(topRight + padding + new Vector2(0, ImGui.GetTextLineHeightWithSpacing()));
+            ImGui.TextDisabled($"{FontAwesome6.ArrowRightFromBracket}  {output}");
+
+            if (ImGui.IsMouseHoveringRect(topRight, topRight + new Vector2(width, height)))
+            {
+                ImGui.SetTooltip("Midi devices in use. Change them under Settings.");
+                if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+                {
+                    WindowsManager.SetWindow(Enums.Windows.Settings);
+                }
+            }
+        }
+    }
+
     protected override void OnImGui()
     {
         using (AutoFont font22 = new(FontController.GetFontOfSize(22)))
@@ -133,6 +173,7 @@ public class HomeWindow : ImGuiWindow
             DrawTitle();
             DrawLogo();
             RenderButtonsContainer();
+            DrawDeviceBadge();
         }
     }
 }
