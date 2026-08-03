@@ -24,7 +24,6 @@ public class SettingsData
 
     // Defaults matter here: a settings file written by an older build simply leaves them alone.
     public bool AutoHandSplit = true;
-    public bool RequireHoldingNotes = true;
     public bool MutedOutput;
     public List<string> RecentMidiFiles = new();
 

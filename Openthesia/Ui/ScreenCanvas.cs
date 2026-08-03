@@ -84,10 +84,6 @@ public class ScreenCanvas
     /// <summary>Keys practice mode is waiting for right now, so a wrong key can be shown as wrong.</summary>
     private static readonly HashSet<int> _keysAskedFor = new();
 
-    /// <summary>Keys whose next note is due this frame, and keys let go while a note still runs.</summary>
-    private static readonly HashSet<int> _keysArrived = new();
-    private static readonly HashSet<int> _keysReleasedEarly = new();
-
     /// <summary>
     /// Keys the app is waiting for that are already held down. A repeated note needs the key struck
     /// again, and without saying so the app looks stuck: the key is down and nothing happens.
@@ -263,8 +259,6 @@ public class ScreenCanvas
         var notes = MidiFileData.Notes;
         bool missingNote = false;
         _keysAskedFor.Clear();
-        _keysArrived.Clear();
-        _keysReleasedEarly.Clear();
         _keysNeedingRestrike.Clear();
         foreach (Note note in notes)
         {
@@ -320,29 +314,9 @@ public class ScreenCanvas
                        line by the first check, so a window that stops at the line never catches it. */
                     bool hasArrived = py2 >= PianoRenderer.P.Y - triggerWindow && py2 <= PianoRenderer.P.Y + triggerWindow;
 
-                    /* A long note is not finished when it is struck. While its block is still
-                       crossing the line the key has to stay down, otherwise a tap would carry a
-                       whole held chord. */
-                    bool isStillSounding = CoreSettings.RequireHoldingNotes
-                                           && py2 > PianoRenderer.P.Y + triggerWindow
-                                           && py1 < PianoRenderer.P.Y;
-
-                    if ((hasArrived || isStillSounding) && IsNoteEnabled(index))
+                    if (hasArrived && IsNoteEnabled(index))
                     {
                         _keysAskedFor.Add(note.NoteNumber);
-                    }
-
-                    if (hasArrived)
-                    {
-                        /* Once the next note on this key is due, the one before it stops being held
-                           against the player: otherwise the old note demands the key stays down
-                           while the new one demands it is struck again, and neither can be answered. */
-                        _keysArrived.Add(note.NoteNumber);
-                    }
-                    else if (isStillSounding && IsNoteEnabled(index)
-                             && !IOHandle.PressedKeys.Contains(note.NoteNumber))
-                    {
-                        _keysReleasedEarly.Add(note.NoteNumber);
                     }
 
                     if (hasArrived)
@@ -612,14 +586,6 @@ public class ScreenCanvas
             }
             index++;
         }
-        // a note let go too early only counts while nothing new is asking for that key
-        if (IsLearningMode && !missingNote && _keysReleasedEarly.Except(_keysArrived).Any())
-        {
-            missingNote = true;
-            MidiPlayer.StopTimer();
-            MidiPlayer.Playback.Stop();
-        }
-
         if (IsLearningMode && !MidiPlayer.IsTimerRunning && !missingNote)
         {
             /* The keys that answered this note are now used up. Holding one of them down must not

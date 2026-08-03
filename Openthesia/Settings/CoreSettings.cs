@@ -29,9 +29,6 @@ public static class CoreSettings
     private static bool _autoHandSplit = true;
     public static ref bool AutoHandSplit => ref _autoHandSplit;
 
-    private static bool _requireHoldingNotes = true;
-    public static ref bool RequireHoldingNotes => ref _requireHoldingNotes;
-
     private static bool _mutedOutput;
     public static ref bool MutedOutput => ref _mutedOutput;
 
@@ -107,11 +104,6 @@ public static class CoreSettings
     public static void SetAutoHandSplit(bool onoff)
     {
         _autoHandSplit = onoff;
-    }
-
-    public static void SetRequireHoldingNotes(bool onoff)
-    {
-        _requireHoldingNotes = onoff;
     }
 
     public static void SetMutedOutput(bool onoff)
