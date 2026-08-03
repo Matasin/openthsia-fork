@@ -49,7 +49,8 @@ public class ModeSelectionWindow : ImGuiWindow
     {
         ImGui.PushFont(FontController.Font16_Icon16);
         ImGui.SetCursorScreenPos(ImGuiUtils.FixedSize(new Vector2(22, 50)));
-        if (ImGui.Button(FontAwesome6.ArrowLeftLong, ImGuiUtils.FixedSize(new Vector2(100, 50))))
+        if (ImGui.Button(FontAwesome6.ArrowLeftLong, ImGuiUtils.FixedSize(new Vector2(100, 50)))
+            || ImGui.IsKeyPressed(ImGuiKey.Escape, false))
         {
             WindowsManager.SetWindow(Enums.Windows.MidiBrowser);
         }

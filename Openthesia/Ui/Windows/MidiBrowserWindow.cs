@@ -203,7 +203,8 @@ public class MidiBrowserWindow : ImGuiWindow
         {
             // back button
             ImGui.SetCursorScreenPos(ImGuiUtils.FixedSize(new Vector2(22, 50)));
-            if (ImGui.Button(FontAwesome6.ArrowLeftLong, ImGuiUtils.FixedSize(new Vector2(100, 50))))
+            if (ImGui.Button(FontAwesome6.ArrowLeftLong, ImGuiUtils.FixedSize(new Vector2(100, 50)))
+                || (ImGui.IsKeyPressed(ImGuiKey.Escape, false) && !ImGui.IsAnyItemActive()))
                 WindowsManager.SetWindow(Enums.Windows.Home);
 
             // open file button
