@@ -66,6 +66,13 @@ public sealed class PracticeSession
     /// </summary>
     private readonly Dictionary<int, int> _spentStrike = new();
 
+    /// <summary>
+    /// When each key's current strike landed. Without it, a key pressed at any point beforehand
+    /// answers its note the moment the note comes due, so holding a handful of keys plays those
+    /// notes for you and holding all of them plays the piece.
+    /// </summary>
+    private readonly Dictionary<int, (int Strike, double At)> _struckAt = new();
+
     /// <summary>Notes already answered whose keys are still owed a hold.</summary>
     private readonly List<SessionNote> _holding = new();
 
@@ -144,6 +151,7 @@ public sealed class PracticeSession
 
         _answered.Clear();
         _spentStrike.Clear();
+        _struckAt.Clear();
         _holding.Clear();
         _awaited.Clear();
         _restrike.Clear();
@@ -160,6 +168,11 @@ public sealed class PracticeSession
         _awaited.Clear();
         _restrike.Clear();
         _holding.RemoveAll(note => nowSeconds >= note.HoldDeadline(holdShare));
+
+        foreach (int noteNumber in keyboard.NewStrikes)
+        {
+            _struckAt[noteNumber] = (keyboard.StrikeCount(noteNumber), nowSeconds);
+        }
 
         var verdict = Score(keyboard.NewStrikes, nowSeconds);
 
@@ -204,6 +217,12 @@ public sealed class PracticeSession
             if (_spentStrike.TryGetValue(note.NoteNumber, out int spent) && spent == strike)
             {
                 continue; // held over from an earlier note, so it has already been spent
+            }
+
+            if (!_struckAt.TryGetValue(note.NoteNumber, out var struck) || struck.Strike != strike
+                || struck.At < chord.StartSeconds - AnticipationSeconds)
+            {
+                continue; // struck before the note was anywhere near due, or before practice began
             }
 
             _spentStrike[note.NoteNumber] = strike;

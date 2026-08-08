@@ -203,6 +203,27 @@ public class PracticeSessionTests
         Assert.Equal(0, verdict.Wrong);
     }
 
+    /// <summary>
+    /// Holding a key down before its note is due must not answer it, or a handful of held keys plays
+    /// their notes for you and a hand laid flat across the keyboard plays the piece.
+    /// </summary>
+    [Fact]
+    public void Keys_held_down_in_advance_do_not_answer_the_notes_that_follow()
+    {
+        var session = SessionOf(Note(60, 1), Note(62, 2), Note(64, 3));
+        var keyboard = new FakeKeyboard();
+
+        // All three struck at once, just as the first of them is due.
+        keyboard.Strike(60, 62, 64);
+        Assert.False(session.Tick(0.95, keyboard.Take(), NoHold).IsBlocked);
+        Assert.False(session.Tick(1, keyboard.Take(), NoHold).IsBlocked);
+
+        // The other two were pressed a good while before, so they are still owed.
+        Assert.True(session.Tick(2, keyboard.Take(), NoHold).IsBlocked);
+        Assert.Equal([62], session.KeysAwaited);
+        Assert.Equal([62], session.KeysNeedingRestrike);
+    }
+
     [Fact]
     public void Seeking_forgets_the_notes_it_skipped()
     {
