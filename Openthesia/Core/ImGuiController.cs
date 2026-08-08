@@ -9,6 +9,7 @@ using Veldrid;
 using Vanara.PInvoke;
 #endif
 using Openthesia.Core.Platform;
+using Openthesia.Settings;
 using System.ComponentModel;
 using Veldrid.ImageSharp;
 using Openthesia.Ui.Helpers;
@@ -84,7 +85,7 @@ public class ImGuiController : IDisposable
         IntPtr pointer = pinnedArray.AddrOfPinnedObject();
 
         // DPI scaling > 200% causes font sizes that are too big for the device texture
-        float dpiScaleFactor = NativeUi.GetDpiScale(Program._window.Handle);
+        float dpiScaleFactor = NativeUi.GetDpiScale(Program._window.Handle) * CoreSettings.UiScale;
         FontController.DSF = dpiScaleFactor;
 
         FontController.Font16_Icon12 = ImGui.GetIO().Fonts.AddFontFromMemoryTTF(pointer, fontData.Length, 16 * dpiScaleFactor);

@@ -542,6 +542,9 @@ public class SettingsWindow : ImGuiWindow
         ImGui.Text($"INPUT {FontAwesome6.Keyboard}");
         ImGui.Spacing();
 
+        ImGui.Checkbox("Show shortcut hints", ref ShowShortcutHints);
+        Drawings.Tooltip("The line of keyboard shortcuts under the transport while a piece is open.");
+
         ImGui.Checkbox("Keyboard input", ref KeyboardInput);
         Drawings.Tooltip("When keyboard input is enabled, mouse input and shortcuts using letters are disabled");
 
@@ -609,6 +612,17 @@ public class SettingsWindow : ImGuiWindow
             "voices when it has them and the note register otherwise.\n" +
             "Hands you edit yourself are saved per file and always take priority.");
 
+        float uiScale = UiScale;
+        if (ImGui.SliderFloat("Interface scale", ref uiScale, 1f, 2f, "%.2fx", ImGuiSliderFlags.AlwaysClamp)
+            && MathF.Abs(uiScale - UiScale) > 0.001f)
+        {
+            SetUiScale(uiScale);
+            NativeUi.MessageBox("A restart of the application is required to apply the new size.",
+                "Info", MessageBoxIcon.Information);
+        }
+        Drawings.Tooltip("Enlarges every font and control. Openthesia draws at one point per pixel, " +
+            "so on a Retina display the interface can come out small.");
+
         ImGui.SliderInt("Hold notes", ref HoldStrictness, 0, 100, "%d%%", ImGuiSliderFlags.AlwaysClamp);
         Drawings.Tooltip("How much of a note's written length has to be held before practice mode " +
             "moves on. 0% lets a tap through, 100% holds you to the whole note.");
@@ -649,6 +663,32 @@ public class SettingsWindow : ImGuiWindow
         ImGui.Checkbox("Animated background", ref AnimatedBackground);
         ImGui.SameLine();
         ImGui.Checkbox("Fps counter", ref FpsCounter);
+
+        ImGui.Dummy(new(10));
+
+        if (ImGui.BeginCombo($"Hand colors {FontAwesome6.Hands}", "Choose a pair"))
+        {
+            foreach (var (preset, presetIndex) in ThemeManager.HandColorPresets.Select((preset, i) => (preset, i)))
+            {
+                if (ImGui.Selectable(preset.Name))
+                {
+                    ThemeManager.ApplyHandColorPreset(presetIndex);
+                }
+
+                ImGui.SameLine();
+                var drawList = ImGui.GetWindowDrawList();
+                var swatch = ImGui.GetItemRectMin() + new Vector2(ImGui.GetItemRectSize().X - 46, 4);
+                float size = ImGui.GetTextLineHeight() - 4;
+                drawList.AddRectFilled(swatch, swatch + new Vector2(size),
+                    ImGui.GetColorU32(ImGuiTheme.HtmlToVec4(preset.Left)), 3);
+                drawList.AddRectFilled(swatch + new Vector2(size + 6, 0), swatch + new Vector2(size * 2 + 6, size),
+                    ImGui.GetColorU32(ImGuiTheme.HtmlToVec4(preset.Right)), 3);
+                ImGui.NewLine();
+            }
+            ImGui.EndCombo();
+        }
+        Drawings.Tooltip("Red against green is the pairing most colour blindness affects. " +
+            "The colours stay editable next to the note settings above.");
 
         ImGui.Dummy(new(10));
 

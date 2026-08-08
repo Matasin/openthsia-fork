@@ -69,6 +69,31 @@ public static class ProgramData
 #endif
     }
 
+    /// <summary>
+    /// The interface scale has to be known before the font atlas is baked, and that happens before
+    /// the rest of the settings are read.
+    /// </summary>
+    public static void LoadUiScale()
+    {
+        try
+        {
+            if (!File.Exists(SettingsPath))
+            {
+                return;
+            }
+
+            var stored = JsonConvert.DeserializeObject<SettingsData>(File.ReadAllText(SettingsPath));
+            if (stored != null)
+            {
+                CoreSettings.SetUiScale(stored.UiScale);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            // falls back to 100%, and LoadSettings will report anything really wrong
+        }
+    }
+
     public static void LoadSettings()
     {
         JsonSerializerSettings settings = new()
@@ -111,6 +136,8 @@ public static class ProgramData
                 CoreSettings.SetFpsCounter(storedSettings.FpsCounter);
                 CoreSettings.SetAutoHandSplit(storedSettings.AutoHandSplit);
                 CoreSettings.SetHoldStrictness(storedSettings.HoldStrictness);
+                CoreSettings.SetUiScale(storedSettings.UiScale);
+                CoreSettings.SetShowShortcutHints(storedSettings.ShowShortcutHints);
                 CoreSettings.SetMutedOutput(storedSettings.MutedOutput);
                 CoreSettings.SetNoteRoundness(storedSettings.NoteRoundness);
                 ThemeManager.SetTheme(storedSettings.Theme);
@@ -188,6 +215,8 @@ public static class ProgramData
             FpsCounter = CoreSettings.FpsCounter,
             AutoHandSplit = CoreSettings.AutoHandSplit,
             HoldStrictness = CoreSettings.HoldStrictness,
+            UiScale = CoreSettings.UiScale,
+            ShowShortcutHints = CoreSettings.ShowShortcutHints,
             MutedOutput = CoreSettings.MutedOutput,
             RecentMidiFiles = RecentFilesManager.RecentFiles.ToList(),
             Theme = ThemeManager.Theme,

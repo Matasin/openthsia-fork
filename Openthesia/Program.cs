@@ -27,6 +27,7 @@ class Program
     static void Main(string[] args)
     {
         NativeUi.SetProcessDpiAware();
+        ProgramData.LoadUiScale(); // fonts are baked below, before the rest of the settings load
 
 #if OT_MACOS
         /* Launch Services starts a bundled app before AppKit has activated it, and a window

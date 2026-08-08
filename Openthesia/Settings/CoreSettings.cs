@@ -30,6 +30,16 @@ public static class CoreSettings
     /// How much of a note's written length has to be held before practice mode moves on, in percent.
     /// Zero means a tap is enough; a hundred means the key is held for the whole note.
     /// </summary>
+    /// <summary>
+    /// Multiplies every font size and fixed dimension. Veldrid sizes the swapchain in points on
+    /// macOS, so on a Retina display the interface comes out physically small at 100%.
+    /// </summary>
+    private static bool _showShortcutHints = true;
+    public static ref bool ShowShortcutHints => ref _showShortcutHints;
+
+    private static float _uiScale = 1f;
+    public static ref float UiScale => ref _uiScale;
+
     private static int _holdStrictness = 50;
     public static ref int HoldStrictness => ref _holdStrictness;
 
@@ -106,6 +116,16 @@ public static class CoreSettings
     public static void SetFpsCounter(bool onoff)
     {
         _fpsCounter = onoff;
+    }
+
+    public static void SetShowShortcutHints(bool onoff)
+    {
+        _showShortcutHints = onoff;
+    }
+
+    public static void SetUiScale(float scale)
+    {
+        _uiScale = Math.Clamp(scale, 1f, 2f);
     }
 
     public static void SetHoldStrictness(int percent)

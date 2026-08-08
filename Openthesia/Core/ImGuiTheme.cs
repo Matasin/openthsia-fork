@@ -32,6 +32,11 @@ public static class ImGuiTheme
         Style.FramePadding = new Vector2(5, 7);
         Style.WindowPadding = Vector2.Zero;
         Style.Colors[(int)ImGuiCol.Text] = Vector4.One;
+
+        /* ImGui's default disabled text sits near 2.5:1 against this background, below the 4.5:1
+           WCAG AA asks for. Secondary text carries file paths and note counts, so it has to be
+           readable rather than merely present. */
+        Style.Colors[(int)ImGuiCol.TextDisabled] = HtmlToVec4("#9BA7B8");
         Style.Colors[(int)ImGuiCol.MenuBarBg] = HtmlToVec4("#1F2937");
         Style.Colors[(int)ImGuiCol.WindowBg] = ThemeManager.MainBgCol;
         Style.Colors[(int)ImGuiCol.Button] = Button;
