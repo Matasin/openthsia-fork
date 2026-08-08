@@ -11,14 +11,14 @@ public class FolderPicker
 
     public IReadOnlyList<string> ResultPaths => _resultPaths;
     public IReadOnlyList<string> ResultNames => _resultNames;
-    public string ResultPath => ResultPaths.FirstOrDefault();
-    public string ResultName => ResultNames.FirstOrDefault();
-    public virtual string InputPath { get; set; }
+    public string? ResultPath => ResultPaths.FirstOrDefault();
+    public string? ResultName => ResultNames.FirstOrDefault();
+    public virtual string? InputPath { get; set; }
     public virtual bool ForceFileSystem { get; set; }
     public virtual bool Multiselect { get; set; }
-    public virtual string Title { get; set; }
-    public virtual string OkButtonLabel { get; set; }
-    public virtual string FileNameLabel { get; set; }
+    public virtual string? Title { get; set; }
+    public virtual string? OkButtonLabel { get; set; }
+    public virtual string? FileNameLabel { get; set; }
 
     protected virtual int SetOptions(int options)
     {

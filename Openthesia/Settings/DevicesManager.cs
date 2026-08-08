@@ -5,8 +5,8 @@ namespace Openthesia.Settings;
 
 public static class DevicesManager
 {
-    public static InputDevice IDevice { get; private set; }
-    public static OutputDevice ODevice { get; private set; }
+    public static InputDevice? IDevice { get; private set; }
+    public static OutputDevice? ODevice { get; private set; }
 
     public static void SetInputDevice(int deviceIndex)
     {

@@ -219,7 +219,7 @@ public class SettingsWindow : ImGuiWindow
         {
             var dlg = new FolderPicker();
             dlg.InputPath = "C:\\";
-            if (dlg.ShowDialog(Program._window.Handle) == true)
+            if (dlg.ShowDialog(Program._window.Handle) == true && dlg.ResultPath != null)
             {
                 if (MidiPaths.Contains(dlg.ResultPath))
                 {
@@ -411,7 +411,7 @@ public class SettingsWindow : ImGuiWindow
         {
             var dlg = new FolderPicker();
             dlg.InputPath = "C:\\";
-            if (dlg.ShowDialog(Program._window.Handle) == true)
+            if (dlg.ShowDialog(Program._window.Handle) == true && dlg.ResultPath != null)
             {
                 if (SoundFontsPaths.Contains(dlg.ResultPath))
                 {

@@ -5,7 +5,8 @@ namespace Openthesia.Core;
 
 public class Application
 {
-    public static Application AppInstance;
+    /// <summary>Set by the constructor, which Program runs before anything reads it.</summary>
+    public static Application AppInstance = null!;
     protected bool _isRunning = true;
     protected List<ImGuiWindow> _imguiWindows = new();
 

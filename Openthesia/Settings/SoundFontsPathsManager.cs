@@ -1,10 +1,12 @@
-﻿namespace Openthesia.Settings;
+﻿using Openthesia.Core.Platform;
+
+namespace Openthesia.Settings;
 
 public static class SoundFontsPathsManager
 {
     public static List<string> SoundFontsPaths { get; private set; } = new()
     {
-        Path.Combine(Path.GetDirectoryName(Environment.ProcessPath), "SoundFonts"),
+        Path.Combine(UserFolders.AppDirectory, "SoundFonts"),
     };
 
     public static void LoadValidPaths(List<string> paths)

@@ -70,7 +70,7 @@ public class MidiBrowserWindow : ImGuiWindow
     {
         float rowWidth = ImGui.GetContentRegionAvail().X;
         string name = Path.GetFileNameWithoutExtension(filePath);
-        string folder = CompactPath(Path.GetDirectoryName(filePath));
+        string folder = CompactPath(Path.GetDirectoryName(filePath) ?? string.Empty);
 
         bool clicked = ImGui.Selectable($"{FontAwesome6.Music}   {name}##{idSuffix}");
 
@@ -104,8 +104,7 @@ public class MidiBrowserWindow : ImGuiWindow
         MidiFileHandler.LoadMidiFile(filePath);
         /* we start and stop the playback so we can change the time before playing the song,
            else falling notes and keypresses are mismatched */
-        MidiPlayer.Playback.Start();
-        MidiPlayer.Playback.Stop();
+        MidiPlayer.Prime();
         WindowsManager.SetWindow(Enums.Windows.ModeSelection);
     }
 
@@ -196,7 +195,7 @@ public class MidiBrowserWindow : ImGuiWindow
             if (ImGui.Button($"{FontAwesome6.FolderPlus}  Add a folder", ImGuiUtils.FixedSize(new Vector2(160, 34))))
             {
                 var picker = new FolderPicker { InputPath = MidiPathsManager.MidiPaths.FirstOrDefault() };
-                if (picker.ShowDialog(Program._window.Handle) == true
+                if (picker.ShowDialog(Program._window.Handle) == true && picker.ResultPath != null
                     && !MidiPathsManager.MidiPaths.Contains(picker.ResultPath))
                 {
                     MidiPathsManager.MidiPaths.Add(picker.ResultPath);
@@ -208,8 +207,7 @@ public class MidiBrowserWindow : ImGuiWindow
             if (ImGui.Button($"{FontAwesome6.FileImport}  Open a file", ImGuiUtils.FixedSize(new Vector2(160, 34)))
                 && MidiFileHandler.OpenMidiDialog())
             {
-                MidiPlayer.Playback.Start();
-                MidiPlayer.Playback.Stop();
+                MidiPlayer.Prime();
                 WindowsManager.SetWindow(Enums.Windows.ModeSelection);
             }
 
@@ -252,8 +250,7 @@ public class MidiBrowserWindow : ImGuiWindow
                 {
                     /* we start and stop the playback so we can change the time before playing the song,
                       else falling notes and keypresses are mismatched */
-                    MidiPlayer.Playback.Start();
-                    MidiPlayer.Playback.Stop();
+                    MidiPlayer.Prime();
                     WindowsManager.SetWindow(Enums.Windows.ModeSelection);
                 }
             }

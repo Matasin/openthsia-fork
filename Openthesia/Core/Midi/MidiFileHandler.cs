@@ -81,7 +81,7 @@ public static class MidiFileHandler
         };
         dialog.ShowOpenFileDialog();
 
-        if (dialog.Success)
+        if (dialog.Success && dialog.Files != null)
         {
             var file = new FileInfo(dialog.Files.First());
             //MidiFileData.FileName = file.Name;

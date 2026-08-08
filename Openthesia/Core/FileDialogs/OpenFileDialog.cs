@@ -13,23 +13,23 @@ public class OpenFileDialog
         public int structSize = 0;
         public IntPtr dlgOwner = IntPtr.Zero;
         public IntPtr instance = IntPtr.Zero;
-        public string filter;
-        public string customFilter;
+        public string? filter;
+        public string? customFilter;
         public int maxCustFilter = 0;
         public int filterIndex = 0;
         public IntPtr file;
         public int maxFile = 0;
-        public string fileTitle;
+        public string? fileTitle;
         public int maxFileTitle = 0;
-        public string initialDir;
-        public string title;
+        public string? initialDir;
+        public string? title;
         public int flags = 0;
         public short fileOffset = 0;
         public short fileExtension = 0;
-        public string defExt;
+        public string? defExt;
         public IntPtr custData = IntPtr.Zero;
         public IntPtr hook = IntPtr.Zero;
-        public string templateName;
+        public string? templateName;
         public IntPtr reservedPtr = IntPtr.Zero;
         public int reservedInt = 0;
         public int flagsEx = 0;
@@ -45,13 +45,13 @@ public class OpenFileDialog
         OFN_PATHMUSTEXIST = 0x800
     }
 
-    public string Title { get; set; } = "Open a file...";
+    public string? Title { get; set; } = "Open a file...";
     public bool Multiselect { get; set; } = false;
-    public string InitialDirectory { get; set; } = null;
-    public string Filter { get; set; } = "All files(*.*)\0\0";
+    public string? InitialDirectory { get; set; }
+    public string? Filter { get; set; } = "All files(*.*)\0\0";
     public bool ShowHidden { get; set; } = false;
     public bool Success { get; private set; }
-    public string[] Files { get; private set; }
+    public string[]? Files { get; private set; }
 
 
     /// <summary>
@@ -63,7 +63,7 @@ public class OpenFileDialog
     /// <param name="initialDirectory">Example : "c:\\"</param>
     /// <param name="showHidden">Forces the showing of system and hidden files</param>
     /// <returns>True of a file was selected, false if the dialog was cancelled or closed</returns>
-    public static bool OpenFile(out string file, string title = null, string filter = null, string initialDirectory = null, bool showHidden = false)
+    public static bool OpenFile(out string? file, string? title = null, string? filter = null, string? initialDirectory = null, bool showHidden = false)
     {
         OpenFileDialog dialog = new OpenFileDialog();
         dialog.Title = title;
@@ -74,7 +74,7 @@ public class OpenFileDialog
         dialog.OpenDialog();
         if (dialog.Success)
         {
-            file = dialog.Files[0];
+            file = dialog.Files![0];
             return true;
         }
 
@@ -91,7 +91,7 @@ public class OpenFileDialog
     /// <param name="initialDirectory">Example : "c:\\"</param>
     /// <param name="showHidden">Forces the showing of system and hidden files</param>
     /// <returns>True of one or more files were selected, false if the dialog was cancelled or closed</returns>
-    public static bool OpenFiles(out string[] files, string title = null, string filter = null, string initialDirectory = null, bool showHidden = false)
+    public static bool OpenFiles(out string[]? files, string? title = null, string? filter = null, string? initialDirectory = null, bool showHidden = false)
     {
         OpenFileDialog dialog = new OpenFileDialog();
         dialog.Title = title;
@@ -114,15 +114,17 @@ public class OpenFileDialog
     private void OpenDialog()
     {
         Thread thread = new Thread(() => ShowOpenFileDialog());
-        thread.SetApartmentState(ApartmentState.STA);
+        if (OperatingSystem.IsWindows())
+        {
+            thread.SetApartmentState(ApartmentState.STA); // the Win32 dialog needs one; nothing else has them
+        }
+
         thread.Start();
         thread.Join();
     }
 
     public void ShowOpenFileDialog()
     {
-        const int MAX_FILE_LENGTH = 2048;
-
         Success = false;
         Files = null;
 
@@ -130,6 +132,8 @@ public class OpenFileDialog
         Files = MacFileDialog.OpenFiles(Title, Filter, InitialDirectory, Multiselect);
         Success = Files != null;
 #else
+        const int MAX_FILE_LENGTH = 2048;
+
         OpenFileName ofn = new OpenFileName();
 
         ofn.structSize = Marshal.SizeOf(ofn);

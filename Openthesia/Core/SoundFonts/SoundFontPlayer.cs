@@ -10,17 +10,18 @@ namespace Openthesia.Core.SoundFonts;
 
 public class SoundFontPlayer
 {
-    private Synthesizer _synthesizer;
+    private Synthesizer _synthesizer = null!;
     public Synthesizer Synthesizer => _synthesizer;
 
-    private MidiSampleProvider _midiSampleProvider;
+    private MidiSampleProvider _midiSampleProvider = null!;
     public MidiSampleProvider MidiSampleProvider => _midiSampleProvider;
 
-    private IWavePlayer _waveOut;
-    public IWavePlayer WaveOut => _waveOut;
+    /// <summary>One output or the other, depending on the driver: never both.</summary>
+    private IWavePlayer? _waveOut;
+    public IWavePlayer? WaveOut => _waveOut;
 
-    private AsioOut _asioOut;
-    public AsioOut AsioOut => _asioOut;
+    private AsioOut? _asioOut;
+    public AsioOut? AsioOut => _asioOut;
 
     private static string _activeSoundFont = string.Empty;
     public static string ActiveSoundFont => _activeSoundFont;
@@ -78,7 +79,7 @@ public class SoundFontPlayer
 
     public static void Initialize()
     {
-        string basePath = Path.GetDirectoryName(Environment.ProcessPath);
+        string basePath = UserFolders.AppDirectory;
 
         string defaultSoundFontPath = Path.Combine(basePath, "SoundFonts", "SalamanderGrandPiano.sf2");
         if (File.Exists(defaultSoundFontPath))
@@ -102,6 +103,11 @@ public class SoundFontPlayer
 
     public void ChangeLatency(int newLatency)
     {
+        if (_waveOut == null)
+        {
+            return; // latency is a WaveOut setting; ASIO has its own
+        }
+
         bool isRunning = _waveOut.PlaybackState == PlaybackState.Playing || _waveOut.PlaybackState == PlaybackState.Paused;
         if (isRunning)
         {

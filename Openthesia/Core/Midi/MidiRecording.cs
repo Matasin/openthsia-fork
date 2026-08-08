@@ -9,7 +9,8 @@ namespace Openthesia.Core.Midi;
 
 public static class MidiRecording
 {
-    private static Recording _recInstance;
+    /// <summary>Only exists while a recording is running.</summary>
+    private static Recording? _recInstance;
 
     public static void StartRecording()
     {
@@ -43,7 +44,7 @@ public static class MidiRecording
         return _recInstance.IsRunning;
     }
 
-    public static MidiFile GetRecordedMidi()
+    public static MidiFile? GetRecordedMidi()
     {
         return _recInstance?.ToFile();
     }

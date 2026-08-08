@@ -40,7 +40,18 @@ public class ScreenCanvas
     private const float MaxPlaybackSpeed = 2f;
     private const float PlaybackSpeedStep = 0.05f;
     private static bool _comboSoundFont;
+#if OT_WINDOWS
     private static bool _comboPlugins;
+#endif
+
+    /// <summary>An open dropdown keeps the top bar on screen, wherever the pointer has gone.</summary>
+    private static bool IsAnyDropdownOpen =>
+        _comboFallSpeed || _comboPlaybackSpeed || _comboChannels || _leftHandColorPicker
+        || _rightHandColorPicker || _comboSoundFont
+#if OT_WINDOWS
+        || _comboPlugins
+#endif
+        ;
 
     private static Vector2 _rectStart;
     private static Vector2 _rectEnd;
@@ -317,7 +328,7 @@ public class ScreenCanvas
         }
         else if (MidiPlayer.IsTimerRunning)
         {
-            MidiPlayer.Timer += ImGui.GetIO().DeltaTime * 100f * (float)(MidiPlayer.Playback?.Speed ?? 1) * FallSpeedVal;
+            MidiPlayer.Timer += ImGui.GetIO().DeltaTime * 100f * (float)MidiPlayer.Speed * FallSpeedVal;
         }
 
         int index = 0;
@@ -646,15 +657,15 @@ public class ScreenCanvas
         {
             if (ImGui.GetIO().MouseWheel < 0)
             {
-                float speed = (float)(MidiPlayer.Playback.Speed - 0.25f);
+                float speed = (float)(MidiPlayer.Speed - 0.25f);
                 float cValue = Math.Clamp(speed, 0.25f, 4);
-                MidiPlayer.Playback.Speed = cValue;
+                MidiPlayer.Speed = cValue;
             }
             else if (ImGui.GetIO().MouseWheel > 0)
             {
-                float speed = (float)(MidiPlayer.Playback.Speed + 0.25f);
+                float speed = (float)(MidiPlayer.Speed + 0.25f);
                 float cValue = Math.Clamp(speed, 0.25f, 4);
-                MidiPlayer.Playback.Speed = cValue;
+                MidiPlayer.Speed = cValue;
             }
         }
 
@@ -778,7 +789,7 @@ public class ScreenCanvas
             GetInputs();
 
             var showTopBar = ImGui.IsMouseHoveringRect(Vector2.Zero, new(ImGui.GetIO().DisplaySize.X, 300));
-            if (_comboFallSpeed || _comboPlaybackSpeed || _comboChannels || _leftHandColorPicker || _rightHandColorPicker || _comboSoundFont || _comboPlugins)
+            if (IsAnyDropdownOpen)
                 showTopBar = true;
 
             if (playMode)
@@ -1175,14 +1186,14 @@ public class ScreenCanvas
 
         ImGui.TextDisabled("tempo");
         ImGui.SetNextItemWidth(-1);
-        if (ImGui.BeginCombo("##Playback speed", $"{MidiPlayer.Playback.Speed}x", ImGuiComboFlags.HeightLarge))
+        if (ImGui.BeginCombo("##Playback speed", $"{MidiPlayer.Speed}x", ImGuiComboFlags.HeightLarge))
         {
             _comboPlaybackSpeed = true;
             for (float i = 0.25f; i <= 4; i += 0.25f)
             {
                 if (ImGui.Selectable($"{i}x"))
                 {
-                    MidiPlayer.Playback.Speed = i;
+                    MidiPlayer.Speed = i;
                 }
             }
             ImGui.EndCombo();
@@ -1241,12 +1252,12 @@ public class ScreenCanvas
     private static void DrawLearningTempoSlider()
     {
         ImGui.TextDisabled("tempo");
-        float speed = (float)MidiPlayer.Playback.Speed;
+        float speed = (float)MidiPlayer.Speed;
         ImGui.SetNextItemWidth(-1);
         if (ImGui.SliderFloat("##Learning tempo", ref speed, MinPlaybackSpeed, MaxPlaybackSpeed, "%.2fx",
                 ImGuiSliderFlags.AlwaysClamp))
         {
-            MidiPlayer.Playback.Speed = MathF.Round(speed / PlaybackSpeedStep) * PlaybackSpeedStep;
+            MidiPlayer.Speed = MathF.Round(speed / PlaybackSpeedStep) * PlaybackSpeedStep;
         }
         Drawings.Tooltip("Tempo of the piece while practising");
 

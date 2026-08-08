@@ -17,10 +17,11 @@ namespace Openthesia;
 class Program
 {
     public static bool IsRunning = true;
-    public static Sdl2Window _window;
-    private static GraphicsDevice _gd;
-    private static CommandList _cl;
-    private static ImGuiController _controller;
+    /* Created by Main before any of them is read, so they are treated as always present. */
+    public static Sdl2Window _window = null!;
+    private static GraphicsDevice _gd = null!;
+    private static CommandList _cl = null!;
+    private static ImGuiController _controller = null!;
     private static Vector3 _clearColor = new(0.45f, 0.55f, 0.6f);
 
     [STAThread]
@@ -154,8 +155,7 @@ class Program
 
             /* we start and stop the playback so we can change the time before playing the song,
                else falling notes and keypresses are mismatched */
-            MidiPlayer.Playback.Start();
-            MidiPlayer.Playback.Stop();
+            MidiPlayer.Prime();
             WindowsManager.SetWindow(Enums.Windows.ModeSelection);
         }
         catch (Exception ex)

@@ -50,7 +50,10 @@ public static class MidiEditing
             using (FileStream fileStream = new(filePath, FileMode.Open))
             {
                 XmlSerializer xmlSerializer = new(typeof(LeftRightData));
-                LeftRightData leftRightData = (LeftRightData)xmlSerializer.Deserialize(fileStream);
+                if (xmlSerializer.Deserialize(fileStream) is not LeftRightData leftRightData)
+                {
+                    return;
+                }
 
                 // A file edited since the hands data was saved would desync every note index.
                 if (leftRightData.IsRightNote.Count == MidiFileData.Notes.Count)

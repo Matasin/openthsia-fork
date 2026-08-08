@@ -123,8 +123,7 @@ WindowsManager.SetWindow(Windows.Home);
 if (midiPath != null)
 {
     MidiFileHandler.LoadMidiFile(midiPath);
-    MidiPlayer.Playback.Start();
-    MidiPlayer.Playback.Stop();
+    MidiPlayer.Prime();
     Console.WriteLine($"Loaded midi: {MidiFileData.FileName}, notes={MidiFileData.Notes.Count}, tracks={MidiFileData.NoteTracks.Distinct().Count()}, title=\"{window.Title}\"");
     Console.WriteLine("Channels: " + string.Join(", ", MidiChannels.Channels.Select(c => $"{c.Channel + 1}={c.Name}({c.NoteCount})")));
 

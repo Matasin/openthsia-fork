@@ -24,7 +24,7 @@ public static class MidiPlayer
 
     public static float Timer = 0;
 
-    public static void OnCurrentTimeChanged(object sender, PlaybackCurrentTimeChangedEventArgs e)
+    public static void OnCurrentTimeChanged(object? sender, PlaybackCurrentTimeChangedEventArgs e)
     {
         foreach (var playbackTime in e.Times)
         {
@@ -91,6 +91,29 @@ public static class MidiPlayer
 
         Playback?.Start();
         IsTimerRunning = true;
+    }
+
+    /// <summary>Playback speed, 1 being the tempo the file was written at.</summary>
+    public static double Speed
+    {
+        get => Playback?.Speed ?? 1;
+        set
+        {
+            if (Playback != null)
+            {
+                Playback.Speed = value;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Runs the playback and stops it again, which is what makes it accept a time before it has
+    /// played anything. Without it the falling notes and the sound start out of step.
+    /// </summary>
+    public static void Prime()
+    {
+        Playback?.Start();
+        Playback?.Stop();
     }
 
     /// <summary>The playback's own clock, which is what decides when a note is due.</summary>

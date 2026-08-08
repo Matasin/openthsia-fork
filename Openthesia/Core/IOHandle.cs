@@ -283,9 +283,8 @@ public static class IOHandle
         MidiPlayer.SoundFontEngine?.StopAllNotes();
     }
 
-    public static void OnEventSent(object sender, MidiEventSentEventArgs e)
+    public static void OnEventSent(object? sender, MidiEventSentEventArgs e)
     {
-        var midiDevice = (MidiDevice)sender;
         //Console.WriteLine($"Event sent to '{midiDevice.Name}' at {DateTime.Now}: {e.Event}");
     }
 }

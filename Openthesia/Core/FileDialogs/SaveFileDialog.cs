@@ -41,7 +41,7 @@ public class SaveFileDialog
         public int FlagsEx;
     }
 
-    public string FileName { get; private set; }
+    public string? FileName { get; private set; }
 
     public bool ShowDialog(string filter = "All Files\0*.*\0", string title = "Save As", string defaultExt = "", string initialDir = "")
     {

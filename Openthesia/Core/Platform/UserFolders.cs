@@ -30,4 +30,11 @@ public static class UserFolders
         OperatingSystem.IsMacOS()
             ? Path.Combine(Home, "Library", "Application Support")
             : Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+
+    /// <summary>
+    /// Where the running program lives, which is where its bundled SoundFonts sit. The process path
+    /// is unset for a single-file host with no extraction, so the working directory stands in.
+    /// </summary>
+    public static string AppDirectory =>
+        Path.GetDirectoryName(Environment.ProcessPath) ?? Directory.GetCurrentDirectory();
 }

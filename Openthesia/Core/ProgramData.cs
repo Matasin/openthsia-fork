@@ -28,7 +28,7 @@ public static class ProgramData
         // In a built version it will need admin privileges to create the folder if installed in certain directories (e.g Program Files (x86))
         try
         {
-            Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(Environment.ProcessPath), "SoundFonts"));
+            Directory.CreateDirectory(Path.Combine(UserFolders.AppDirectory, "SoundFonts"));
         }
         catch (Exception ex)
         {
@@ -111,6 +111,10 @@ public static class ProgramData
             try
             {
                 var storedSettings = JsonConvert.DeserializeObject<SettingsData>(json, settings);
+                if (storedSettings == null)
+                {
+                    return;
+                }
 
                 if (!string.IsNullOrEmpty(storedSettings.InputDevice))
                 {
@@ -151,7 +155,7 @@ public static class ProgramData
                 CoreSettings.SetSoundEngine(storedSettings.SoundEngine);
                 CoreSettings.SetSoundFontLatency(storedSettings.WaveOutLatency < 15 ? CoreSettings.WaveOutLatency : storedSettings.WaveOutLatency);
                 AudioDriverManager.SetAudioDriverType(storedSettings.AudioDriverType);
-                AudioDriverManager.SetAsioDriverDevice(storedSettings.SelectedAsioDriverName);
+                AudioDriverManager.SetAsioDriverDevice(storedSettings.SelectedAsioDriverName ?? string.Empty);
                 CoreSettings.SetVideoRecDestFolder(string.IsNullOrEmpty(storedSettings.VideoRecDestFolder)
                     ? UserFolders.Videos
                     : storedSettings.VideoRecDestFolder);

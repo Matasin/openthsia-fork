@@ -367,3 +367,6 @@ build/
 
 # soundfonts staged into the bundle, too large to track
 soundfonts/
+
+# ImGui writes this beside whatever binary is run, including from the repo root.
+imgui.ini

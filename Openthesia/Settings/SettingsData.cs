@@ -5,8 +5,8 @@ namespace Openthesia.Settings;
 
 public class SettingsData
 {
-    public string InputDevice;
-    public string OutputDevice;
+    public string? InputDevice;
+    public string? OutputDevice;
 
     public List<string> MidiPaths = new();
     public List<string> SoundFontsPaths = new();
@@ -43,10 +43,10 @@ public class SettingsData
     public SoundEngine SoundEngine;
     public int WaveOutLatency;
     public AudioDriverTypes AudioDriverType;
-    public string SelectedAsioDriverName;
+    public string? SelectedAsioDriverName;
     public bool OpenPluginAtStart;
 
-    public string VideoRecDestFolder;
+    public string? VideoRecDestFolder;
     public bool VideoRecStartsPlayback;
     public bool VideoRecOpenDestFolder;
     public bool VideoRecAutoPlay;
