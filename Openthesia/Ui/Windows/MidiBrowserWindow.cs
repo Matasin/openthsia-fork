@@ -74,7 +74,7 @@ public class MidiBrowserWindow : ImGuiWindow
 
         bool clicked = ImGui.Selectable($"{FontAwesome6.Music}   {name}##{idSuffix}");
 
-        var best = ScoreBook.Best(Path.GetFileName(filePath));
+        var best = ScoreBook.Best(filePath);
         if (best != null)
         {
             ImGui.SameLine();

@@ -14,6 +14,9 @@ public sealed class SongScore
 /// <summary>
 /// Best run per file. Practising the same piece over days is the point of the app, and without a
 /// record of it every session starts from nothing.
+///
+/// Keyed by the file's full path. Two arrangements of the same piece tend to be filed under the
+/// same name, and keying by name alone had them sharing one record and one best.
 /// </summary>
 public static class ScoreBook
 {
@@ -25,8 +28,8 @@ public static class ScoreBook
     private static string ScoresPath =>
         Path.Combine(UserFolders.ApplicationData, "Openthesia", "Scores.json");
 
-    public static SongScore? Best(string fileName) =>
-        string.IsNullOrEmpty(fileName) ? null : _scores.GetValueOrDefault(fileName);
+    public static SongScore? Best(string filePath) =>
+        string.IsNullOrEmpty(filePath) ? null : _scores.GetValueOrDefault(filePath);
 
     public static void Load()
     {
@@ -45,9 +48,9 @@ public static class ScoreBook
                 return;
             }
 
-            foreach (var (fileName, score) in stored)
+            foreach (var (filePath, score) in stored)
             {
-                _scores[fileName] = score;
+                _scores[filePath] = score;
             }
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
@@ -57,17 +60,17 @@ public static class ScoreBook
     }
 
     /// <summary>Records the run that just ended, keeping only the best figures.</summary>
-    public static void RecordRun(string fileName, int correctNotes, int wrongNotes)
+    public static void RecordRun(string filePath, int correctNotes, int wrongNotes)
     {
         int total = correctNotes + wrongNotes;
-        if (string.IsNullOrEmpty(fileName) || total < MinimumNotesForAttempt)
+        if (string.IsNullOrEmpty(filePath) || total < MinimumNotesForAttempt)
         {
             return;
         }
 
-        if (!_scores.TryGetValue(fileName, out var score))
+        if (!_scores.TryGetValue(filePath, out var score))
         {
-            _scores[fileName] = score = new SongScore();
+            _scores[filePath] = score = new SongScore();
         }
 
         score.Attempts++;
@@ -77,9 +80,9 @@ public static class ScoreBook
         Save();
     }
 
-    public static void Forget(string fileName)
+    public static void Forget(string filePath)
     {
-        if (_scores.Remove(fileName))
+        if (_scores.Remove(filePath))
         {
             Save();
         }

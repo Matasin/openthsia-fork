@@ -984,7 +984,7 @@ public class ScreenCanvas
                 SeekTo(0);
 
                 // back to the top is a new attempt: bank the run, then start counting again
-                ScoreBook.RecordRun(MidiFileData.FileName, PracticeStats.CorrectNotes, PracticeStats.WrongNotes);
+                ScoreBook.RecordRun(MidiFileData.FilePath, PracticeStats.CorrectNotes, PracticeStats.WrongNotes);
                 PracticeStats.Reset();
             }
 #if OT_WINDOWS
@@ -1381,7 +1381,7 @@ public class ScreenCanvas
         Drawings.Tooltip("Notes struck when Openthesia asked for them, against notes struck when it did not.\n" +
             "Stop banks the run and starts a new one.");
 
-        var best = ScoreBook.Best(MidiFileData.FileName);
+        var best = ScoreBook.Best(MidiFileData.FilePath);
         if (best != null)
         {
             ImGui.TextDisabled($"best {best.BestAccuracy * 100:0}%  ·  {best.Attempts} tries");
@@ -1520,7 +1520,7 @@ public class ScreenCanvas
             MidiPlayer.Timer = 0;
             CountIn.Cancel();
             PracticeLoop.Clear();
-            ScoreBook.RecordRun(MidiFileData.FileName, PracticeStats.CorrectNotes, PracticeStats.WrongNotes);
+            ScoreBook.RecordRun(MidiFileData.FilePath, PracticeStats.CorrectNotes, PracticeStats.WrongNotes);
             SetLearningMode(false);
             _practice = null;
             var route = playMode ? Enums.Windows.Home : Enums.Windows.MidiBrowser;
