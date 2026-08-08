@@ -171,9 +171,12 @@ if (midiPath != null)
     }
     Console.WriteLine($"Hold strictness: {Openthesia.Settings.CoreSettings.HoldStrictness}%");
 
+    // The count-in is paced by real time, which a headless frame loop has none of.
+    Openthesia.Settings.CoreSettings.CountIn = false;
+
     MidiPlayer.Playback.MoveToStart();
     MidiPlayer.Timer = 0;
-    MidiPlayer.StartTimer();
+    MidiPlayer.RequestPlayback();
 
     int stops = 0;
 

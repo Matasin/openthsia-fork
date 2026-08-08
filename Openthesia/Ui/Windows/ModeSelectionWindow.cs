@@ -121,6 +121,11 @@ public class ModeSelectionWindow : ImGuiWindow
         if (learningMode)
         {
             MidiPlayer.RequestPlayback();
+
+            if (CoreSettings.CountIn)
+            {
+                CountIn.Begin(BeatGrid.BeatSecondsAt(MidiFileData.BeatTimes, 0));
+            }
         }
 
         // Map each note (possibly multiple at the same time/number) to its indices in the MIDI file

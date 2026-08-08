@@ -116,6 +116,20 @@ public class ScreenCanvas
         MidiPlayer.Timer = (float)now * 100 * FallSpeedVal;
 
         _practice = PracticePlan.Current(now);
+
+        if (CountIn.IsCounting)
+        {
+            MidiPlayer.HoldPlayback();
+            CountIn.Advance(ImGui.GetIO().DeltaTime);
+            return;
+        }
+
+        if (PracticeLoop.IsActive && now >= PracticeLoop.EndSeconds)
+        {
+            StartFrom(PracticeLoop.StartSeconds);
+            return;
+        }
+
         var verdict = _practice.Tick(now, IOHandle.Keyboard, CoreSettings.HoldStrictness / 100f);
         PracticeStats.Count(verdict.Correct, verdict.Wrong);
 
@@ -126,6 +140,19 @@ public class ScreenCanvas
         else
         {
             MidiPlayer.ResumeIfRequested();
+        }
+
+        Metronome.Follow(now);
+    }
+
+    /// <summary>Moves to a point and counts a bar in before the piece starts moving again.</summary>
+    private static void StartFrom(double seconds)
+    {
+        SeekTo(seconds);
+
+        if (CoreSettings.CountIn)
+        {
+            CountIn.Begin(BeatGrid.BeatSecondsAt(MidiFileData.BeatTimes, seconds));
         }
     }
 
@@ -607,6 +634,7 @@ public class ScreenCanvas
         MidiPlayer.MoveTo(seconds);
         MidiPlayer.Timer = (float)seconds * 100 * FallSpeedVal;
         _practice?.MoveTo(seconds);
+        Metronome.MoveTo(seconds);
     }
 
     private static float PieceDuration =>
@@ -649,6 +677,7 @@ public class ScreenCanvas
             if (MidiPlayer.IsPlaybackRequested)
             {
                 MidiPlayer.PausePlayback();
+                CountIn.Cancel();
             }
             else
             {
@@ -764,6 +793,7 @@ public class ScreenCanvas
             if (!playMode)
             {
                 GetPlaybackInputs();
+                DrawCountIn();
 
                 if (showTopBar || LockTopBar)
                 {
@@ -796,6 +826,40 @@ public class ScreenCanvas
         {
             float x = (float)(seconds / duration) * ImGui.GetIO().DisplaySize.X;
             drawList.AddRectFilled(new Vector2(x - 1, 0), new Vector2(x + 1, barHeight), markColor);
+        }
+    }
+
+    /// <summary>The stretch being repeated, so the loop is visible without opening the panel.</summary>
+    private static void DrawLoopSpan(float barHeight)
+    {
+        if (!PracticeLoop.IsActive || PieceDuration <= 0)
+            return;
+
+        float width = ImGui.GetIO().DisplaySize.X;
+        float from = (float)(PracticeLoop.StartSeconds / PieceDuration) * width;
+        float to = (float)(PracticeLoop.EndSeconds / PieceDuration) * width;
+
+        var hand = ThemeManager.RightHandCol;
+        var shade = ImGui.GetColorU32(new Vector4(hand.X, hand.Y, hand.Z, 0.22f));
+        ImGui.GetWindowDrawList().AddRectFilled(new Vector2(from, 0), new Vector2(to, barHeight), shade);
+    }
+
+    /// <summary>The count, in the middle of the canvas where the player is already looking.</summary>
+    private static void DrawCountIn()
+    {
+        int beat = CountIn.BeatNumber;
+        if (!CountIn.IsCounting || beat < 1)
+            return;
+
+        using (AutoFont title = new(FontController.Title))
+        {
+            string text = beat.ToString();
+            var size = ImGui.CalcTextSize(text);
+            var centre = new Vector2((ImGui.GetIO().DisplaySize.X - size.X) / 2, (PianoRenderer.P.Y - size.Y) / 2);
+
+            var drawList = ImGui.GetForegroundDrawList();
+            drawList.AddText(centre + new Vector2(2), ImGui.GetColorU32(new Vector4(0, 0, 0, 0.6f)), text);
+            drawList.AddText(centre, ImGui.GetColorU32(ThemeManager.RightHandCol), text);
         }
     }
 
@@ -865,6 +929,7 @@ public class ScreenCanvas
         ImGui.GetWindowDrawList().AddRectFilled(Vector2.Zero, new Vector2(pBarWidth, pBarHeight), ImGui.GetColorU32(new Vector4(v3, 0.2f)));
 
         DrawSectionMarks(pBarHeight);
+        DrawLoopSpan(pBarHeight);
         DrawShortcutHints();
 
         ImGuiTheme.Style.Colors[(int)ImGuiCol.FrameBg] = oldFrameBg;
@@ -904,6 +969,7 @@ public class ScreenCanvas
             {
                 IOHandle.ReleaseHeldNotes();
                 MidiPlayer.PausePlayback();
+                CountIn.Cancel();
                 SeekTo(0);
 
                 // back to the top is a new attempt: bank the run, then start counting again
@@ -1158,6 +1224,7 @@ public class ScreenCanvas
 
             if (IsLearningMode)
             {
+                DrawSectionControls();
                 DrawAccuracy();
             }
         }
@@ -1184,6 +1251,65 @@ public class ScreenCanvas
         Drawings.Tooltip("Tempo of the piece while practising");
 
         DrawHoldStrictness();
+    }
+
+    /// <summary>
+    /// Jumping between the detected sections and repeating one of them, which is what practising a
+    /// hard eight bars consists of.
+    /// </summary>
+    private static void DrawSectionControls()
+    {
+        var (number, count) = PracticeLoop.SectionNumberAt(MidiPlayer.Seconds);
+
+        ImGui.TextDisabled("section");
+
+        using (AutoFont icons = new(FontController.Font16_Icon12))
+        {
+            if (ImGui.Button(FontAwesome6.BackwardStep))
+            {
+                StartFrom(PracticeLoop.PreviousSectionStart(MidiPlayer.Seconds, PieceDuration));
+            }
+            Drawings.Tooltip("Back to the start of this section, or the one before it");
+
+            ImGui.SameLine();
+            ImGui.PushStyleColor(ImGuiCol.Button,
+                PracticeLoop.IsActive ? ThemeManager.RightHandCol * 0.8f : ImGuiTheme.Button);
+            if (ImGui.Button(FontAwesome6.Repeat))
+            {
+                ToggleSectionLoop();
+            }
+            ImGui.PopStyleColor();
+            Drawings.Tooltip("Repeat this section until it is clean");
+
+            ImGui.SameLine();
+            if (ImGui.Button(FontAwesome6.ForwardStep))
+            {
+                StartFrom(PracticeLoop.NextSectionStart(MidiPlayer.Seconds, PieceDuration));
+            }
+            Drawings.Tooltip("On to the next section");
+
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextDisabled($"{number}/{count}");
+        }
+
+        ImGui.Checkbox("metronome", ref CoreSettings.Metronome);
+        Drawings.Tooltip("Click on the beat. A piece that waits for you keeps no tempo of its own.");
+
+        ImGui.Checkbox("count in", ref CoreSettings.CountIn);
+        Drawings.Tooltip("Count a bar in before a run or a repeat starts");
+    }
+
+    private static void ToggleSectionLoop()
+    {
+        if (PracticeLoop.IsActive)
+        {
+            PracticeLoop.Clear();
+            return;
+        }
+
+        PracticeLoop.LoopSectionAt(MidiPlayer.Seconds, PieceDuration);
+        StartFrom(PracticeLoop.StartSeconds);
     }
 
     /// <summary>How much of a note has to be held before practice mode moves on.</summary>
@@ -1381,6 +1507,8 @@ public class ScreenCanvas
             MidiPlayer.PausePlayback();
             MidiPlayer.Playback?.MoveToStart();
             MidiPlayer.Timer = 0;
+            CountIn.Cancel();
+            PracticeLoop.Clear();
             ScoreBook.RecordRun(MidiFileData.FileName, PracticeStats.CorrectNotes, PracticeStats.WrongNotes);
             SetLearningMode(false);
             _practice = null;

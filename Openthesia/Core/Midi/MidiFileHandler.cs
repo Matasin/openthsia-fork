@@ -45,6 +45,8 @@ public static class MidiFileHandler
             .Where(note => MidiChannels.IsPractice(note.Channel))
             .ToList();
         MidiFileData.SectionTimes = SectionDetector.Detect(midiFile, practicePart, MidiFileData.TempoMap);
+        MidiFileData.BeatTimes = BeatGrid.Build(midiFile, MidiFileData.TempoMap);
+        PracticeLoop.Clear();
 
         if (MidiPlayer.Playback != null)
         {

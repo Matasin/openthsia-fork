@@ -20,6 +20,9 @@ public static class MidiFileData
     /// <summary>Seconds at which the piece changes character, for the marks on the progress bar.</summary>
     public static IReadOnlyList<double> SectionTimes = [];
 
+    /// <summary>Seconds at which each beat falls, for the metronome and the count-in.</summary>
+    public static IReadOnlyList<double> BeatTimes = [];
+
     public static void ReleaseMidiFile()
     {
         MidiFile = null;
@@ -29,6 +32,7 @@ public static class MidiFileData
         Notes = [];
         NoteTracks = [];
         SectionTimes = [];
+        BeatTimes = [];
         MidiChannels.Reset();
     }
 }

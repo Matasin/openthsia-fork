@@ -46,6 +46,14 @@ public static class CoreSettings
     private static bool _autoHandSplit = true;
     public static ref bool AutoHandSplit => ref _autoHandSplit;
 
+    /// <summary>A click on the beat while practising, since a piece that waits has no pulse of its own.</summary>
+    private static bool _metronome;
+    public static ref bool Metronome => ref _metronome;
+
+    /// <summary>A bar counted in before a run or a repeat starts, so the first note is not late.</summary>
+    private static bool _countIn = true;
+    public static ref bool CountIn => ref _countIn;
+
     private static bool _mutedOutput;
     public static ref bool MutedOutput => ref _mutedOutput;
 
