@@ -26,7 +26,7 @@ public class SettingsData
     public bool AutoHandSplit = true;
     public int HoldStrictness = 50;
     public float UiScale = 1f;
-    public bool ShowShortcutHints = true;
+    public bool ShowShortcutHints;
     public bool MutedOutput;
     public List<string> RecentMidiFiles = new();
 

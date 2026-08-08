@@ -34,7 +34,7 @@ public static class CoreSettings
     /// Multiplies every font size and fixed dimension. Veldrid sizes the swapchain in points on
     /// macOS, so on a Retina display the interface comes out physically small at 100%.
     /// </summary>
-    private static bool _showShortcutHints = true;
+    private static bool _showShortcutHints;
     public static ref bool ShowShortcutHints => ref _showShortcutHints;
 
     private static float _uiScale = 1f;
