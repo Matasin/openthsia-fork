@@ -11,7 +11,6 @@ using Vanara.PInvoke;
 using Openthesia.Core.Platform;
 using Openthesia.Settings;
 using System.ComponentModel;
-using Veldrid.ImageSharp;
 using Openthesia.Ui.Helpers;
 
 namespace Openthesia.Core;
@@ -21,25 +20,21 @@ public class ImGuiController : IDisposable
     private GraphicsDevice _gd;
     private bool _frameBegun;
 
-    // Veldrid objects
-    private DeviceBuffer _vertexBuffer;
-    private DeviceBuffer _indexBuffer;
-    private DeviceBuffer _projMatrixBuffer;
-    private Texture _fontTexture;
-    private TextureView _fontTextureView;
-    private Shader _vertexShader;
-    private Shader _fragmentShader;
-    private ResourceLayout _layout;
-    private ResourceLayout _textureLayout;
-    private Pipeline _pipeline;
-    private ResourceSet _mainResourceSet;
-    private ResourceSet _fontTextureResourceSet;
+    /* Veldrid objects, all built by CreateDeviceResources before the first frame is drawn. */
+    private DeviceBuffer _vertexBuffer = null!;
+    private DeviceBuffer _indexBuffer = null!;
+    private DeviceBuffer _projMatrixBuffer = null!;
+    private Texture _fontTexture = null!;
+    private TextureView _fontTextureView = null!;
+    private Shader _vertexShader = null!;
+    private Shader _fragmentShader = null!;
+    private ResourceLayout _layout = null!;
+    private ResourceLayout _textureLayout = null!;
+    private Pipeline _pipeline = null!;
+    private ResourceSet _mainResourceSet = null!;
+    private ResourceSet _fontTextureResourceSet = null!;
 
     private IntPtr _fontAtlasID = (IntPtr)1;
-    private bool _controlDown;
-    private bool _shiftDown;
-    private bool _altDown;
-    private bool _winKeyDown;
 
     private int _windowWidth;
     private int _windowHeight;
@@ -80,7 +75,11 @@ public class ImGuiController : IDisposable
     public unsafe void LoadFonts()
     {
         // load custom font
-        TryGetEmbeddedResourceBytes("Inter", out var fontData);
+        if (!TryGetEmbeddedResourceBytes("Inter", out var fontData) || fontData == null)
+        {
+            throw new InvalidOperationException("The interface font is not embedded in this build.");
+        }
+
         GCHandle pinnedArray = GCHandle.Alloc(fontData, GCHandleType.Pinned);
         IntPtr pointer = pinnedArray.AddrOfPinnedObject();
 
@@ -141,65 +140,23 @@ public class ImGuiController : IDisposable
 
     public static void LoadImages(GraphicsDevice _gd, ImGuiController _controller)
     {
-        // Logo
-        TryGetEmbeddedResourceBytes("logoimg", out var logoData);
-        Stream stream = new MemoryStream();
-        stream.Write(logoData);
-        stream.Position = 0;
+        ProgramData.LogoImage = Bind("logoimg");
+        Drawings.C = Bind("white");
+        Drawings.CSharp = Bind("black");
+        Drawings.CSharpWhite = Bind("wsharp");
+        Drawings.SustainPedalOff = Bind("SustainPedalOff");
+        Drawings.SustainPedalOn = Bind("SustainPedalOn");
 
-        var img = new ImageSharpTexture(stream);
-        var dimg = img.CreateDeviceTexture(_gd, _gd.ResourceFactory);
-        ProgramData.LogoImage = _controller.GetOrCreateImGuiBinding(_gd.ResourceFactory, dimg);
+        IntPtr Bind(string resourceName)
+        {
+            if (!TryGetEmbeddedResourceBytes(resourceName, out var png) || png == null)
+            {
+                throw new InvalidOperationException($"Image resource '{resourceName}' is not embedded in this build.");
+            }
 
-        // White key
-        TryGetEmbeddedResourceBytes("white", out var cData);
-        Stream stream2 = new MemoryStream();
-        stream2.Write(cData);
-        stream2.Position = 0;
-
-        var img2 = new ImageSharpTexture(stream2);
-        var dimg2 = img2.CreateDeviceTexture(_gd, _gd.ResourceFactory);
-        Drawings.C = _controller.GetOrCreateImGuiBinding(_gd.ResourceFactory, dimg2);
-
-        // Black key
-        TryGetEmbeddedResourceBytes("black", out var cSharpData);
-        Stream stream3 = new MemoryStream();
-        stream3.Write(cSharpData);
-        stream3.Position = 0;
-
-        var img3 = new ImageSharpTexture(stream3);
-        var dimg3 = img3.CreateDeviceTexture(_gd, _gd.ResourceFactory);
-        Drawings.CSharp = _controller.GetOrCreateImGuiBinding(_gd.ResourceFactory, dimg3);
-
-        // Black white
-        TryGetEmbeddedResourceBytes("wsharp", out var cSharpWhite);
-        Stream stream4 = new MemoryStream();
-        stream4.Write(cSharpWhite);
-        stream4.Position = 0;
-
-        var img4 = new ImageSharpTexture(stream4);
-        var dimg4 = img4.CreateDeviceTexture(_gd, _gd.ResourceFactory);
-        Drawings.CSharpWhite = _controller.GetOrCreateImGuiBinding(_gd.ResourceFactory, dimg4);
-
-        // Sustain pedal off
-        TryGetEmbeddedResourceBytes("SustainPedalOff", out var sustainPedalOff);
-        Stream stream5 = new MemoryStream();
-        stream5.Write(sustainPedalOff);
-        stream5.Position = 0;
-
-        var img5 = new ImageSharpTexture(stream5);
-        var dimg5 = img5.CreateDeviceTexture(_gd, _gd.ResourceFactory);
-        Drawings.SustainPedalOff = _controller.GetOrCreateImGuiBinding(_gd.ResourceFactory, dimg5);
-
-        // Sustain pedal on
-        TryGetEmbeddedResourceBytes("SustainPedalOn", out var sustainPedalOn);
-        Stream stream6 = new MemoryStream();
-        stream6.Write(sustainPedalOn);
-        stream6.Position = 0;
-
-        var img6 = new ImageSharpTexture(stream6);
-        var dimg6 = img6.CreateDeviceTexture(_gd, _gd.ResourceFactory);
-        Drawings.SustainPedalOn = _controller.GetOrCreateImGuiBinding(_gd.ResourceFactory, dimg6);
+            var texture = TextureLoader.FromPng(_gd, png);
+            return _controller.GetOrCreateImGuiBinding(_gd.ResourceFactory, texture);
+        }
     }
 
     public void WindowResized(int width, int height)
@@ -294,7 +251,7 @@ public class ImGuiController : IDisposable
     /// </summary>
     public IntPtr GetOrCreateImGuiBinding(ResourceFactory factory, Texture texture)
     {
-        if (!_autoViewsByTexture.TryGetValue(texture, out TextureView textureView))
+        if (!_autoViewsByTexture.TryGetValue(texture, out TextureView? textureView))
         {
             textureView = factory.CreateTextureView(texture);
             _autoViewsByTexture.Add(texture, textureView);
@@ -336,35 +293,26 @@ public class ImGuiController : IDisposable
         switch (factory.BackendType)
         {
             case GraphicsBackend.Direct3D11:
-                {
-                    string resourceName = name + ".hlsl.bytes";
-                    TryGetEmbeddedResourceBytes(resourceName, out var bytes);
-                    return bytes;
-                }
+                return EmbeddedShader(name + ".hlsl.bytes");
             case GraphicsBackend.OpenGL:
-                {
-                    string resourceName = name + ".glsl";
-                    TryGetEmbeddedResourceBytes(resourceName, out var bytes);
-                    return bytes;
-                }
+                return EmbeddedShader(name + ".glsl");
             case GraphicsBackend.Vulkan:
-                {
-                    string resourceName = name + ".spv";
-                    TryGetEmbeddedResourceBytes(resourceName, out var bytes);
-                    return bytes;
-                }
+                return EmbeddedShader(name + ".spv");
             case GraphicsBackend.Metal:
-                {
-                    string resourceName = name + ".metallib";
-                    TryGetEmbeddedResourceBytes(resourceName, out var bytes);
-                    return bytes;
-                }
+                return EmbeddedShader(name + ".metallib");
             default:
                 throw new NotImplementedException();
         }
+
+        /* A shader that is not embedded is a build that cannot draw, and saying which one is missing
+           is the difference between a fixable error and a blank window. */
+        static byte[] EmbeddedShader(string resourceName) =>
+            TryGetEmbeddedResourceBytes(resourceName, out var bytes) && bytes != null
+                ? bytes
+                : throw new InvalidOperationException($"Shader resource '{resourceName}' is not embedded in this build.");
     }
 
-    public static bool TryGetEmbeddedResourceBytes(string name, out byte[] bytes)
+    public static bool TryGetEmbeddedResourceBytes(string name, out byte[]? bytes)
     {
         bytes = null;
 
@@ -379,9 +327,13 @@ public class ImGuiController : IDisposable
         if (string.IsNullOrEmpty(desiredManifestResources))
             return false;
 
+        using var resource = executingAssembly.GetManifestResourceStream(desiredManifestResources);
+        if (resource == null)
+            return false;
+
         using (var ms = new MemoryStream())
         {
-            executingAssembly.GetManifestResourceStream(desiredManifestResources).CopyTo(ms);
+            resource.CopyTo(ms);
             bytes = ms.ToArray();
             return true;
         }
