@@ -7,16 +7,17 @@ namespace Openthesia.Core.Midi;
 /// </summary>
 public sealed class KeyboardSnapshot
 {
-    public static readonly KeyboardSnapshot Empty = new([], [], []);
+    public static readonly KeyboardSnapshot Empty = new([], new Dictionary<int, int>(), []);
 
     private readonly HashSet<int> _pressed;
     private readonly Dictionary<int, int> _strikeCounts;
 
-    internal KeyboardSnapshot(HashSet<int> pressed, Dictionary<int, int> strikeCounts, IReadOnlyList<int> newStrikes)
+    public KeyboardSnapshot(IEnumerable<int> pressed, IReadOnlyDictionary<int, int> strikeCounts,
+        IEnumerable<int> newStrikes)
     {
-        _pressed = pressed;
-        _strikeCounts = strikeCounts;
-        NewStrikes = newStrikes;
+        _pressed = [.. pressed];
+        _strikeCounts = new Dictionary<int, int>(strikeCounts);
+        NewStrikes = [.. newStrikes];
     }
 
     /// <summary>Keys struck since the previous snapshot, in the order they were played.</summary>

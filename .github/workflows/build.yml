@@ -1,0 +1,35 @@
+name: build
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  # The fork's own platform: Metal shaders, the SDL2 audio backend and the tests.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        run: dotnet build Openthesia/Openthesia.csproj -c Release
+      - name: Test
+        run: dotnet test tests/Openthesia.Tests/Openthesia.Tests.csproj -c Release
+
+  # Upstream's platform, so that a change made for macOS cannot quietly break it.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            6.0.x
+            10.0.x
+      - name: Build
+        run: dotnet build Openthesia/Openthesia.csproj -c Release
+      - name: Test
+        run: dotnet test tests/Openthesia.Tests/Openthesia.Tests.csproj -c Release

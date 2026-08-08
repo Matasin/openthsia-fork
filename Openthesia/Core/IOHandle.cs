@@ -48,7 +48,7 @@ public static class IOHandle
     {
         lock (_keyboardLock)
         {
-            Keyboard = new KeyboardSnapshot([.. _pressedKeys], new Dictionary<int, int>(_strikeCounts), [.. _newStrikes]);
+            Keyboard = new KeyboardSnapshot(_pressedKeys, _strikeCounts, _newStrikes);
             _newStrikes.Clear();
         }
     }
