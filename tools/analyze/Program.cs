@@ -44,6 +44,9 @@ if (wide.Count > 0)
         $"{TimeConverter.ConvertTo<MetricTimeSpan>(worst.Key, tempoMap)}");
 }
 
+// The app analyses channels before splitting; without it every channel looks non-practice.
+Openthesia.Core.Midi.MidiChannels.Analyze(midi, tracked.Select(e => e.note).ToList());
+
 // --- how Openthesia splits the hands with only this track audible ---
 var hands = Openthesia.Core.Midi.HandSplitter.Split(piano, Enumerable.Repeat(0, piano.Count).ToList());
 int right = hands.Count(h => h), left = hands.Count - hands.Count(h => h);
@@ -188,3 +191,11 @@ foreach (var (value, bar) in nov.Select((v, i) => (v, i)).OrderByDescending(x =>
     var t = TimeConverter.ConvertTo<MetricTimeSpan>(bar * 384L * 4, tempoMap);
     Console.WriteLine($"    bar {bar,3} at {t.Minutes}:{t.Seconds:00}  novelty {value:0.000}");
 }
+
+
+Console.WriteLine();
+var duplicates = piano.GroupBy(n => ((int)n.NoteNumber, n.Time)).Where(g => g.Count() > 1).ToList();
+Console.WriteLine($"Notes sharing a key and an onset: {duplicates.Count} groups, " +
+    $"{duplicates.Sum(g => g.Count())} notes");
+foreach (var g in duplicates.OrderBy(g => g.Key.Item2).Take(5))
+    Console.WriteLine($"  key {g.Key.Item1} at {TimeConverter.ConvertTo<MetricTimeSpan>(g.Key.Time, tempoMap)} x{g.Count()}");

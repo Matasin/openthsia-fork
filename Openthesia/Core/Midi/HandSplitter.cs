@@ -18,6 +18,9 @@ public static class HandSplitter
     /// <summary>How fast a hand's centre follows what it has just played.</summary>
     private const float AnchorFollow = 0.4f;
 
+    /// <summary>A hand has five fingers, so only the last five notes it took can still pin it.</summary>
+    private const int MaxHeldPerHand = 5;
+
     public static List<bool> Split(IReadOnlyList<Note> notes, IReadOnlyList<int> noteTracks)
     {
         var hands = Enumerable.Repeat(true, notes.Count).ToList();
@@ -154,9 +157,8 @@ public static class HandSplitter
 
             if (highest - lowest > MaxHandSpan)
             {
-                // Too wide for one hand, so it has to be two: cut at the widest gap that leaves
-                // both halves playable, which is where an octave doubling naturally separates.
-                int cut = WidestPlayableGap(notes, chord);
+                // Too wide for one hand, so it has to be two, cut where the harder half is easiest.
+                int cut = BestSplitPoint(notes, chord);
                 for (int i = 0; i < chord.Count; i++)
                 {
                     hands[chord[i]] = i > cut;
@@ -181,7 +183,10 @@ public static class HandSplitter
                 }
                 else if (!rightReaches)
                 {
-                    isRight = spanIfRight <= spanIfLeft;
+                    /* Neither hand reaches, which happens under a pedalled chord. Comparing the
+                       resulting spans just follows whichever hand happens to hold less and makes the
+                       colours flicker, so fall back to which hand this register belongs to. */
+                    isRight = Math.Abs(centre - rightAnchor) <= Math.Abs(centre - leftAnchor);
                 }
                 else if (lastHandOfFigure.TryGetValue(lowest, out bool previousHand))
                 {
@@ -204,6 +209,12 @@ public static class HandSplitter
             {
                 var held = hands[i] ? rightHeld : leftHeld;
                 held.Add((notes[i].NoteNumber, notes[i].EndTime));
+
+                // Keeping every ringing note would let one pedalled bass pin a hand for a whole page.
+                if (held.Count > MaxHeldPerHand)
+                {
+                    held.RemoveAt(0);
+                }
             }
 
             UpdateAnchor(notes, chord, hands, isRightHand: true, ref rightAnchor);
@@ -225,24 +236,27 @@ public static class HandSplitter
         return highest - lowest;
     }
 
-    /// <summary>Index after which the chord is handed to the right hand.</summary>
-    private static int WidestPlayableGap(IReadOnlyList<Note> notes, List<int> chord)
+    /// <summary>
+    /// Index after which the chord is handed to the right hand. A rolled or pedalled chord can be
+    /// too wide for any clean cut, so the cut that leaves the harder half smallest is taken rather
+    /// than giving up and dropping everything but the bottom note into one hand.
+    /// </summary>
+    private static int BestSplitPoint(IReadOnlyList<Note> notes, List<int> chord)
     {
         int best = 0;
+        int bestWorstHalf = int.MaxValue;
         int bestGap = -1;
 
         for (int i = 0; i < chord.Count - 1; i++)
         {
             int lowSpan = notes[chord[i]].NoteNumber - notes[chord[0]].NoteNumber;
             int highSpan = notes[chord[^1]].NoteNumber - notes[chord[i + 1]].NoteNumber;
-            if (lowSpan > MaxHandSpan || highSpan > MaxHandSpan)
-            {
-                continue;
-            }
-
+            int worstHalf = Math.Max(lowSpan, highSpan);
             int gap = notes[chord[i + 1]].NoteNumber - notes[chord[i]].NoteNumber;
-            if (gap > bestGap)
+
+            if (worstHalf < bestWorstHalf || (worstHalf == bestWorstHalf && gap > bestGap))
             {
+                bestWorstHalf = worstHalf;
                 bestGap = gap;
                 best = i;
             }
