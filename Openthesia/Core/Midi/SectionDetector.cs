@@ -24,6 +24,15 @@ public static class SectionDetector
     /// </summary>
     private const float NoveltyStandardDeviations = 1.0f;
 
+    /// <summary>
+    /// How much a bar has to differ from its neighbours at all to be a boundary. A threshold made
+    /// only of the mean and the deviation degenerates on a piece that repeats itself: an ostinato
+    /// scores the same novelty in every bar, so the mean and the deviation are both nought and every
+    /// bar clears the bar. Marks every six bars through a piece that never changes are worse than no
+    /// marks at all.
+    /// </summary>
+    private const float MinimumNovelty = 0.02f;
+
     /// <summary>Bars the last run looked at, for tuning the detector against real files.</summary>
     public static int LastBarCount { get; private set; }
 
@@ -70,14 +79,14 @@ public static class SectionDetector
         var scored = novelty.Skip(ComparisonWindowBars).Take(barCount - ComparisonWindowBars * 2).ToList();
         float mean = scored.Average();
         float deviation = MathF.Sqrt(scored.Sum(value => (value - mean) * (value - mean)) / scored.Count);
-        float threshold = mean + deviation * standardDeviations;
+        float threshold = Math.Max(mean + deviation * standardDeviations, MinimumNovelty);
 
         var boundaries = new List<double>();
         int lastBoundaryBar = 0;
 
         for (int bar = ComparisonWindowBars; bar < barCount - ComparisonWindowBars; bar++)
         {
-            if (novelty[bar] < threshold || bar - lastBoundaryBar < minimumSection)
+            if (novelty[bar] <= threshold || bar - lastBoundaryBar < minimumSection)
             {
                 continue;
             }

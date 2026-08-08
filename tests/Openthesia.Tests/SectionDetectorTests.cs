@@ -48,4 +48,23 @@ public class SectionDetectorTests
 
         Assert.Empty(SectionDetector.Detect(file, notes, file.GetTempoMap()));
     }
+
+    /// <summary>
+    /// An ostinato scores the same novelty in every bar, so the mean and the deviation are both
+    /// nought and a threshold built from them alone lets every bar through. Marks every six bars
+    /// through a piece that never changes are worse than no marks at all.
+    /// </summary>
+    [Fact]
+    public void Finds_nothing_in_a_piece_that_never_changes()
+    {
+        var notes = new List<Note>();
+        for (int beat = 0; beat < 40 * BeatsPerBar; beat++)
+        {
+            notes.Add(MidiBuilder.Note(60 + beat % 4, beat * MidiBuilder.TicksPerQuarterNote));
+        }
+
+        var file = MidiBuilder.FileOf(notes);
+
+        Assert.Empty(SectionDetector.Detect(file, notes, file.GetTempoMap()));
+    }
 }
