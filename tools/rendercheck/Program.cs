@@ -42,9 +42,13 @@ var outDir = Path.GetFullPath(args.Length > 0 ? args[0] : ".");
 var midiPath = args.Length > 1 ? args[1] : null;
 Directory.CreateDirectory(outDir);
 
-void Frame()
+void Frame(Vector2? pointerAt = null, bool pressed = false)
 {
-    var snapshot = window.PumpEvents();
+    InputSnapshot snapshot = window.PumpEvents();
+    if (pointerAt.HasValue)
+    {
+        snapshot = new ClickSnapshot(pointerAt.Value, pressed);
+    }
     controller.Update(1f / 60f, snapshot);
     app.OnUpdate();
 
@@ -102,6 +106,19 @@ foreach (var device in Melanchall.DryWetMidi.Multimedia.InputDevice.GetAll())
 
 WindowsManager.SetWindow(Windows.Settings);
 Capture("02-settings");
+
+// click each settings tab so its contents can be looked at
+foreach (var (tab, x) in new[] { ("Library", 408f), ("Sound", 501f), ("Practice", 599f), ("Look", 690f) })
+{
+    var tabAt = new Vector2(x, 193f);
+    Frame(tabAt, pressed: false);
+    Frame(tabAt, pressed: true);
+    Frame(tabAt, pressed: true);
+    Frame(tabAt, pressed: false);
+    Capture($"02-settings-{tab.ToLower()}");
+}
+
+WindowsManager.SetWindow(Windows.Home);
 
 if (midiPath != null)
 {
@@ -228,4 +245,25 @@ if (midiPath != null)
     Console.WriteLine($"Learning mode: stopped on {stops} of {expectedStops} note positions " +
         $"({100.0 * stops / expectedStops:F1}%)");
     Console.WriteLine($"  missed positions: {(missed.Count == 0 ? "none" : string.Join(", ", missed))}");
+}
+
+
+/// <summary>A snapshot with the left button held at one point, so a control can be clicked.</summary>
+sealed class ClickSnapshot : InputSnapshot
+{
+    private readonly Vector2 _at;
+    private readonly bool _pressed;
+
+    public ClickSnapshot(Vector2 at, bool pressed)
+    {
+        _at = at;
+        _pressed = pressed;
+    }
+
+    public IReadOnlyList<KeyEvent> KeyEvents => Array.Empty<KeyEvent>();
+    public IReadOnlyList<MouseEvent> MouseEvents => new[] { new MouseEvent(MouseButton.Left, _pressed) };
+    public IReadOnlyList<char> KeyCharPresses => Array.Empty<char>();
+    public Vector2 MousePosition => _at;
+    public float WheelDelta => 0;
+    public bool IsMouseDown(MouseButton button) => _pressed && button == MouseButton.Left;
 }

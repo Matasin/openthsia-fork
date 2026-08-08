@@ -64,6 +64,53 @@ public class SettingsWindow : ImGuiWindow
         ImGui.SetNextWindowPos(ImGui.GetIO().DisplaySize / 2 - new Vector2(ImGui.GetIO().DisplaySize.X / 1.5f, ImGui.GetIO().DisplaySize.Y / 1.4f) / 2);
         ImGui.BeginChild("Settings controls", new(ImGui.GetIO().DisplaySize.X / 1.5f, ImGui.GetIO().DisplaySize.Y / 1.2f), ImGuiChildFlags.AlwaysUseWindowPadding);
 
+
+        /* One list of nine sections meant scrolling past everything to reach anything. Tabs put the
+           four or five controls that belong together on one screen. */
+        if (ImGui.BeginTabBar("Settings tabs"))
+        {
+            if (ImGui.BeginTabItem("Devices"))
+            {
+                DrawDeviceSettings();
+                ImGui.EndTabItem();
+            }
+
+            if (ImGui.BeginTabItem("Library"))
+            {
+                DrawLibrarySettings();
+                ImGui.EndTabItem();
+            }
+
+            if (ImGui.BeginTabItem("Sound"))
+            {
+                DrawSoundSettings();
+                ImGui.EndTabItem();
+            }
+
+            if (ImGui.BeginTabItem("Practice"))
+            {
+                DrawPracticeSettings();
+                ImGui.EndTabItem();
+            }
+
+            if (ImGui.BeginTabItem("Look"))
+            {
+                DrawLookSettings();
+                ImGui.EndTabItem();
+            }
+
+            ImGui.EndTabBar();
+        }
+
+        ImGui.EndChild();
+        ImGui.EndChild();
+
+        ImGui.PopFont();
+        ImGuiTheme.PushTheme();
+    }
+
+    private void DrawDeviceSettings()
+    {
         // MIDI DEVICES
         ImGui.Text($"MIDI DEVICES {FontAwesome6.Keyboard}");
         ImGui.Spacing();
@@ -119,7 +166,10 @@ public class SettingsWindow : ImGuiWindow
         ImGuiTheme.PopButton();
 
         ImGui.Dummy(new(50));
+    }
 
+    private void DrawLibrarySettings()
+    {
         // MIDI PATHS
         ImGui.Text($"MIDI PATHS {FontAwesome6.FolderOpen}");
         ImGui.Spacing();
@@ -181,7 +231,10 @@ public class SettingsWindow : ImGuiWindow
                 }
             }
         }
+    }
 
+    private void DrawSoundSettings()
+    {
         // SOUND
         ImGui.Text($"SOUND {FontAwesome6.Music}");
         ImGui.Spacing();
@@ -537,7 +590,10 @@ public class SettingsWindow : ImGuiWindow
 #endif
 
         ImGui.Dummy(new(50));
+    }
 
+    private void DrawPracticeSettings()
+    {
         // INPUT
         ImGui.Text($"INPUT {FontAwesome6.Keyboard}");
         ImGui.Spacing();
@@ -634,6 +690,72 @@ public class SettingsWindow : ImGuiWindow
         Drawings.Tooltip("Silences the app so you hear only your own instrument.");
 
         ImGui.Dummy(new(50));
+    }
+
+    /// <summary>
+    /// Note colour, roundness, glow and opacity only mean something once you see a note. This is the
+    /// same drawing the canvas does, so what is shown here is what the piece will look like.
+    /// </summary>
+    private void DrawNotePreview()
+    {
+        var drawList = ImGui.GetWindowDrawList();
+        var origin = ImGui.GetCursorScreenPos();
+        var blockSize = ImGuiUtils.FixedSize(new Vector2(46, 96));
+        float labelHeight = ImGui.GetTextLineHeight();
+        float gap = ImGuiUtils.FixedSize(new Vector2(14)).X;
+
+        drawList.AddRectFilled(origin,
+            origin + new Vector2(ImGui.GetContentRegionAvail().X, blockSize.Y + labelHeight + gap * 2.5f),
+            ImGui.GetColorU32(ThemeManager.MainBgCol), 8);
+
+        var hands = new[] { (ThemeManager.LeftHandCol, "left"), (ThemeManager.RightHandCol, "right") };
+        for (int i = 0; i < hands.Length; i++)
+        {
+            var (color, label) = hands[i];
+            var min = origin + new Vector2(gap + i * (blockSize.X + gap), gap);
+            var max = min + blockSize;
+
+            if (NeonFx)
+            {
+                for (int ring = 0; ring < 3; ring++)
+                {
+                    var glow = new Vector4(color.X, color.Y, color.Z, 0.2f + (3 - ring) * 0.2f) * 0.5f * 0.7f;
+                    drawList.AddRect(min - new Vector2(1), max + new Vector2(1), ImGui.GetColorU32(glow),
+                        NoteRoundness, 0, ring * 2);
+                }
+            }
+
+            var fill = color;
+            if (UseVelocityAsNoteOpacity)
+            {
+                fill.W = i == 0 ? 0.45f : 1f;
+            }
+
+            drawList.AddRectFilled(min, max, ImGui.GetColorU32(fill), NoteRoundness);
+
+            if (ScreenCanvasControls.ShowTextNotes)
+            {
+                var text = ScreenCanvasControls.TextType == TextTypes.Velocity ? (i == 0 ? "58" : "104")
+                    : ScreenCanvasControls.TextType == TextTypes.Octave ? (i == 0 ? "3" : "5")
+                    : (i == 0 ? "C" : "G#");
+                var textSize = ImGui.CalcTextSize(text);
+                var at = (min + max) / 2 - textSize / 2;
+                drawList.AddText(at + new Vector2(1), ImGui.GetColorU32(new Vector4(0, 0, 0, 1)), text);
+                drawList.AddText(at, ImGui.GetColorU32(Vector4.One), text);
+            }
+
+            // under the block, not beside it: beside puts the left label behind the right block
+            drawList.AddText(new Vector2(min.X + blockSize.X / 2 - ImGui.CalcTextSize(label).X / 2, max.Y + gap / 3),
+                ImGui.GetColorU32(ImGuiCol.TextDisabled), label);
+        }
+
+        ImGui.Dummy(new Vector2(0, blockSize.Y + labelHeight + gap * 2.5f));
+    }
+
+    private void DrawLookSettings()
+    {
+        DrawNotePreview();
+        ImGui.Dummy(new(10));
 
         // LOOK AND FEEL
         ImGui.Text($"LOOK AND FEEL {FontAwesome6.Paintbrush}");
@@ -705,11 +827,5 @@ public class SettingsWindow : ImGuiWindow
             ImGui.EndCombo();
         }
         ImGuiTheme.PopButton();
-
-        ImGui.EndChild();
-        ImGui.EndChild();
-
-        ImGui.PopFont();
-        ImGuiTheme.PushTheme();
     }
 }

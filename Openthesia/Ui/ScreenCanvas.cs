@@ -1009,8 +1009,26 @@ public class ScreenCanvas
         }
     }
 
+    /// <summary>
+    /// The icon row was placed at hand-picked offsets, so hiding a button left a hole and the last
+    /// one was a different size. Slots are counted from the right edge instead.
+    /// </summary>
+    private static Vector2 IconSlot(int slotFromRight)
+    {
+        float size = ImGuiUtils.FixedSize(new Vector2(50)).X;
+        float gap = ImGuiUtils.FixedSize(new Vector2(8)).X;
+        float margin = ImGuiUtils.FixedSize(new Vector2(20)).X;
+
+        return new Vector2(
+            ImGui.GetIO().DisplaySize.X - margin - (slotFromRight + 1) * size - slotFromRight * gap,
+            CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y);
+    }
+
     private static void DrawPlaybackRightControls()
     {
+        bool hasSideButton = !IsLearningMode;
+        int muteSlot = hasSideButton ? 4 : 3;
+
         var directionIcon = UpDirection ? FontAwesome6.ArrowUp : FontAwesome6.ArrowDown;
         var icon = LockTopBar ? FontAwesome6.Lock : FontAwesome6.LockOpen;
         var showTextIcon = ShowTextNotes ? FontAwesome6.TextHeight : FontAwesome6.TextSlash;
@@ -1019,7 +1037,7 @@ public class ScreenCanvas
         {
             // NOTES DIRECTION BUTTON
             ImGui.PushFont(FontController.Font16_Icon16);
-            ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
+            ImGui.SetCursorScreenPos(IconSlot(3));
             if (ImGui.Button(directionIcon, ImGuiUtils.FixedSize(new Vector2(50))))
             {
                 SetUpDirection(!UpDirection);
@@ -1031,7 +1049,7 @@ public class ScreenCanvas
         {
             // AUTO HAND SPLIT BUTTON
             ImGui.PushFont(FontController.Font16_Icon16);
-            ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
+            ImGui.SetCursorScreenPos(IconSlot(3));
             if (ImGui.Button(FontAwesome6.WandMagic, ImGuiUtils.FixedSize(new Vector2(50))))
             {
                 LeftRightData.S_IsRightNote = HandSplitter.Split(MidiFileData.Notes, MidiFileData.NoteTracks);
@@ -1043,7 +1061,7 @@ public class ScreenCanvas
 
         // NOTES NOTATION BUTTON
         ImGui.PushFont(FontController.Font16_Icon16);
-        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(160)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
+        ImGui.SetCursorScreenPos(IconSlot(2));
         if (ImGui.Button(showTextIcon, ImGuiUtils.FixedSize(new Vector2(50))))
         {
             SetTextNotes(!ShowTextNotes);
@@ -1077,7 +1095,7 @@ public class ScreenCanvas
                 }
             }
 
-            ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(160)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(250)).Y));
+            ImGui.SetCursorScreenPos(IconSlot(2) + new Vector2(0, ImGuiUtils.FixedSize(new Vector2(60)).Y));
             ImGui.BeginGroup();
             foreach (var textType in Enum.GetValues<TextTypes>())
             {
@@ -1089,7 +1107,7 @@ public class ScreenCanvas
 
         // PRACTICE PANEL TOGGLE
         ImGui.PushFont(FontController.Font16_Icon16);
-        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(340)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
+        ImGui.SetCursorScreenPos(IconSlot(muteSlot + 1));
         if (ImGui.Button(_practicePanelOpen ? FontAwesome6.AngleRight : FontAwesome6.Sliders, ImGuiUtils.FixedSize(new Vector2(50))))
         {
             _practicePanelOpen = !_practicePanelOpen;
@@ -1099,7 +1117,7 @@ public class ScreenCanvas
 
         // MUTE BUTTON
         ImGui.PushFont(FontController.Font16_Icon16);
-        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(280)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
+        ImGui.SetCursorScreenPos(IconSlot(muteSlot));
         var muteIcon = CoreSettings.MutedOutput ? FontAwesome6.VolumeXmark : FontAwesome6.VolumeHigh;
         if (ImGui.Button(muteIcon, ImGuiUtils.FixedSize(new Vector2(50))))
         {
@@ -1115,7 +1133,7 @@ public class ScreenCanvas
 
         // LOCK BUTTON
         ImGui.PushFont(FontController.Font16_Icon16);
-        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(100)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
+        ImGui.SetCursorScreenPos(IconSlot(1));
         if (ImGui.Button(icon, ImGuiUtils.FixedSize(new Vector2(50))))
         {
             SetLockTopBar(!LockTopBar);
@@ -1185,7 +1203,7 @@ public class ScreenCanvas
 
         float width = ImGuiUtils.FixedSize(new Vector2(210)).X;
         ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - width - ImGuiUtils.FixedSize(new Vector2(20)).X,
-            CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(110)).Y));
+            CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(112)).Y));
 
         ImGui.PushStyleColor(ImGuiCol.ChildBg, ThemeManager.MainBgCol * 0.92f);
         ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 8f);
@@ -1686,8 +1704,8 @@ public class ScreenCanvas
 
             // FULLSCREEN BUTTON
             ImGui.PushFont(FontController.Font16_Icon16);
-            ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(30)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
-            if (ImGui.Button(fullScreenIcon, ImGuiUtils.FixedSize(new Vector2(25))))
+            ImGui.SetCursorScreenPos(IconSlot(0));
+            if (ImGui.Button(fullScreenIcon, ImGuiUtils.FixedSize(new Vector2(50))))
             {
                 var windowsState = Program._window.WindowState == WindowState.BorderlessFullScreen ? WindowState.Normal : WindowState.BorderlessFullScreen;
                 Program._window.WindowState = windowsState;
