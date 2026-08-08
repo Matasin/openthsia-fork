@@ -114,7 +114,14 @@ public class ModeSelectionWindow : ImGuiWindow
         MidiEditing.ReadData(); // a hands file the user saved overrides the guess
         MidiEditing.EnsureFingers();
         PracticeStats.Reset();
-        Ui.ScreenCanvas.ForgetStrikeClaims();
+        PracticePlan.Invalidate();
+
+        /* Practice follows the player: it runs from the moment the screen opens and stops itself at
+           the first note it is waiting for, rather than asking for play to be pressed first. */
+        if (learningMode)
+        {
+            MidiPlayer.RequestPlayback();
+        }
 
         // Map each note (possibly multiple at the same time/number) to its indices in the MIDI file
         LeftRightData.S_NoteIndexMap = new Dictionary<string, List<int>>();

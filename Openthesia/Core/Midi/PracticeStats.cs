@@ -14,9 +14,11 @@ public static class PracticeStats
 
     public static float Accuracy => TotalNotes == 0 ? 1f : CorrectNotes / (float)TotalNotes;
 
-    public static void CountCorrect() => CorrectNotes++;
-
-    public static void CountWrong() => WrongNotes++;
+    public static void Count(int correct, int wrong)
+    {
+        CorrectNotes += correct;
+        WrongNotes += wrong;
+    }
 
     public static void Reset()
     {

@@ -82,80 +82,50 @@ public class ScreenCanvas
     /// <summary>Everything outside the part being practised: heard, shown faintly, never waited for.</summary>
     private static readonly Vector4 _backingNoteCol = new(0.42f, 0.47f, 0.56f, 0.55f);
 
-    /// <summary>Keys practice mode is waiting for right now, so a wrong key can be shown as wrong.</summary>
-    private static readonly HashSet<int> _keysAskedFor = new();
-
     /// <summary>
-    /// Keys the app is waiting for that are already held down. A repeated note needs the key struck
-    /// again, and without saying so the app looks stuck: the key is down and nothing happens.
+    /// What practice mode is waiting for, decided from the playback clock. Null outside practice.
     /// </summary>
-    private static readonly HashSet<int> _keysNeedingRestrike = new();
+    private static PracticeSession? _practice;
 
-    /// <summary>Keys whose next note is due this frame, and keys let go before a note was held out.</summary>
-    private static readonly HashSet<int> _keysArrived = new();
-    private static readonly HashSet<int> _keysReleasedEarly = new();
+    /// <summary>How close to the keyboard line a block has to be to be marked as the one being waited for.</summary>
+    private const float WaitMarkerTolerance = 3f;
 
-    public static bool NeedsRestrike(int noteNumber) => _keysNeedingRestrike.Contains(noteNumber);
+    private static readonly HashSet<int> _noKeys = new();
 
-    /// <summary>
-    /// Which moment of the piece each key's current strike was spent on. Keyed by the onset rather
-    /// than the note, because files routinely carry the same key twice at the same instant and one
-    /// press of a key is what plays all of them.
-    /// </summary>
-    private static readonly Dictionary<int, (int Strike, long Onset)> _strikeClaims = new();
+    private static IReadOnlySet<int> KeysAskedFor =>
+        IsLearningMode && _practice != null ? _practice.KeysAwaited : _noKeys;
 
-    public static void ForgetStrikeClaims() => _strikeClaims.Clear();
-
-    /// <summary>
-    /// True when the key is down and its current strike either already answered this note or has not
-    /// answered any note yet. A note held over from the note before cannot answer again.
-    /// </summary>
-    public static bool IsAnsweredByStrike(long onset, int noteNumber)
-    {
-        if (!IOHandle.Keyboard.IsPressed(noteNumber))
-        {
-            return false;
-        }
-
-        int strike = IOHandle.Keyboard.StrikeCount(noteNumber);
-        if (_strikeClaims.TryGetValue(noteNumber, out var claim) && claim.Strike == strike)
-        {
-            return claim.Onset == onset;
-        }
-
-        _strikeClaims[noteNumber] = (strike, onset);
-        return true;
-    }
-
-    public static bool IsKeyAskedFor(int noteNumber) => _keysAskedFor.Contains(noteNumber);
+    public static bool NeedsRestrike(int noteNumber) =>
+        IsLearningMode && _practice != null && _practice.KeysNeedingRestrike.Contains(noteNumber);
 
     public static bool IsWrongKey(int noteNumber) =>
-        IsLearningMode && _keysAskedFor.Count > 0 && !_keysAskedFor.Contains(noteNumber);
+        KeysAskedFor.Count > 0 && !KeysAskedFor.Contains(noteNumber);
 
     /// <summary>
-    /// Scores the strikes that arrived since the last frame against the keys practice mode is asking
-    /// for. Both halves belong on the render thread: the asked-for set is emptied and refilled every
-    /// frame, so a strike scored the instant it arrives is scored against whatever the set happened
-    /// to hold at that moment — as easily nothing at all as the answer the player just gave.
+    /// Moves practice on to where the playback clock now stands, and scores what the player did since
+    /// the last frame.
     /// </summary>
-    private static void ScoreStrikes()
+    private static void UpdatePractice()
     {
-        // Nothing was being asked for, so nothing the player did was either an answer or a mistake.
-        if (_keysAskedFor.Count == 0)
-        {
-            return;
-        }
+        double now = MidiPlayer.CurrentSeconds;
 
-        foreach (int noteNumber in IOHandle.Keyboard.NewStrikes)
+        /* The falling notes are driven by a frame accumulator, which drifts away from the playback
+           clock. While practising, that clock is what decides when a note is due, so the picture is
+           pinned to it and the block being waited for sits exactly on the keyboard line. */
+        MidiPlayer.Seconds = (float)now;
+        MidiPlayer.Timer = (float)now * 100 * FallSpeedVal;
+
+        _practice = PracticePlan.Current(now);
+        var verdict = _practice.Tick(now, IOHandle.Keyboard, CoreSettings.HoldStrictness / 100f);
+        PracticeStats.Count(verdict.Correct, verdict.Wrong);
+
+        if (verdict.IsBlocked)
         {
-            if (_keysAskedFor.Contains(noteNumber))
-            {
-                PracticeStats.CountCorrect();
-            }
-            else
-            {
-                PracticeStats.CountWrong();
-            }
+            MidiPlayer.HoldPlayback();
+        }
+        else
+        {
+            MidiPlayer.ResumeIfRequested();
         }
     }
 
@@ -314,18 +284,17 @@ public class ScreenCanvas
     {
         var drawList = ImGui.GetWindowDrawList();
 
-        if (MidiPlayer.IsTimerRunning)
+        if (IsLearningMode)
         {
-            MidiPlayer.Timer += ImGui.GetIO().DeltaTime * 100f * (float)MidiPlayer.Playback.Speed * FallSpeedVal;
+            UpdatePractice();
+        }
+        else if (MidiPlayer.IsTimerRunning)
+        {
+            MidiPlayer.Timer += ImGui.GetIO().DeltaTime * 100f * (float)(MidiPlayer.Playback?.Speed ?? 1) * FallSpeedVal;
         }
 
         int index = 0;
         var notes = MidiFileData.Notes;
-        bool missingNote = false;
-        _keysAskedFor.Clear();
-        _keysNeedingRestrike.Clear();
-        _keysArrived.Clear();
-        _keysReleasedEarly.Clear();
         foreach (Note note in notes)
         {
             if (MidiChannels.IsMuted(note.Channel))
@@ -369,66 +338,24 @@ public class ScreenCanvas
 
                 if (IsLearningMode)
                 {
-                    /* Notes are only checked while they overlap the keyboard line, but they move a
-                       whole frame's worth of pixels between checks. A window narrower than that step
-                       is jumped over, and the note then plays without ever waiting for the key. */
-                    float frameStep = ImGui.GetIO().DeltaTime * 100f * (float)MidiPlayer.Playback.Speed * FallSpeedVal;
-                    float triggerWindow = Math.Max(1.5f, frameStep) + 0.01f;
+                    /* Whether the note is owed was already decided from the clock. All that is left
+                       is to mark the block the piece is stopped on, which is a picture, so pixels are
+                       the right thing to ask: the marked block is the one sitting on the line. */
+                    bool isWaitingOnThis = KeysAskedFor.Contains(note.NoteNumber)
+                                           && Math.Abs(py2 - PianoRenderer.P.Y) <= WaitMarkerTolerance;
 
-                    /* One frame's worth on either side of the line. A note is checked at most a
-                       frame after it arrives, and a note starting at time zero is already past the
-                       line by the first check, so a window that stops at the line never catches it. */
-                    bool hasArrived = py2 >= PianoRenderer.P.Y - triggerWindow && py2 <= PianoRenderer.P.Y + triggerWindow;
-
-                    /* A tap is not playing a long note. The key has to stay down for the share of
-                       the note's length set in Settings, measured as the block crossing the line. */
-                    float requiredHold = length * 100f * (CoreSettings.HoldStrictness / 100f);
-                    bool mustStillHold = requiredHold > triggerWindow
-                                         && py2 > PianoRenderer.P.Y + triggerWindow
-                                         && py2 <= PianoRenderer.P.Y + requiredHold;
-
-                    if ((hasArrived || mustStillHold) && IsNoteEnabled(index))
+                    if (isWaitingOnThis)
                     {
-                        _keysAskedFor.Add(note.NoteNumber);
-                    }
-
-                    if (hasArrived)
-                    {
-                        /* Once the next note on this key is due, the one before it stops being held
-                           against the player: otherwise the old note wants the key down while the new
-                           one wants it struck again, and neither can be answered. */
-                        _keysArrived.Add(note.NoteNumber);
-                    }
-                    else if (mustStillHold && IsNoteEnabled(index)
-                             && !IOHandle.Keyboard.IsPressed(note.NoteNumber))
-                    {
-                        _keysReleasedEarly.Add(note.NoteNumber);
-                    }
-
-                    if (hasArrived)
-                    {
-                        if (IsNoteEnabled(index) && !IsAnsweredByStrike(note.Time, note.NoteNumber))
+                        if (note.NoteName.ToString().EndsWith("Sharp"))
                         {
-                            if (IOHandle.Keyboard.IsPressed(note.NoteNumber))
-                            {
-                                _keysNeedingRestrike.Add(note.NoteNumber);
-                            }
-
-                            missingNote = true;
-                            MidiPlayer.StopTimer();
-                            MidiPlayer.Playback.Stop();
-
-                            if (note.NoteName.ToString().EndsWith("Sharp"))
-                            {
-                                var v3 = new Vector3(col.X, col.Y, col.Z);
-                                ImGui.GetForegroundDrawList().AddCircleFilled(new(PianoRenderer.P.X + PianoRenderer.BlackNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width * 3 / 4 + 10,
-                                    py2 + PianoRenderer.Height / 1.7f), 7, ImGui.GetColorU32(new Vector4(v3, 1)));
-                            }
-                            else
-                            {
-                                ImGui.GetForegroundDrawList().AddCircleFilled(new(PianoRenderer.P.X + PianoRenderer.WhiteNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width / 2,
-                                    py2 + PianoRenderer.Height / 1.2f), 7, ImGui.GetColorU32(col));
-                            }
+                            var v3 = new Vector3(col.X, col.Y, col.Z);
+                            ImGui.GetForegroundDrawList().AddCircleFilled(new(PianoRenderer.P.X + PianoRenderer.BlackNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width * 3 / 4 + 10,
+                                py2 + PianoRenderer.Height / 1.7f), 7, ImGui.GetColorU32(new Vector4(v3, 1)));
+                        }
+                        else
+                        {
+                            ImGui.GetForegroundDrawList().AddCircleFilled(new(PianoRenderer.P.X + PianoRenderer.WhiteNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width / 2,
+                                py2 + PianoRenderer.Height / 1.2f), 7, ImGui.GetColorU32(col));
                         }
                     }
                 }
@@ -672,25 +599,18 @@ public class ScreenCanvas
             }
             index++;
         }
-        if (IsLearningMode)
-        {
-            ScoreStrikes();
-        }
-
-        // letting a note go too early only counts while nothing new is asking for that key
-        if (IsLearningMode && !missingNote && _keysReleasedEarly.Except(_keysArrived).Any())
-        {
-            missingNote = true;
-            MidiPlayer.StopTimer();
-            MidiPlayer.Playback.Stop();
-        }
-
-        if (IsLearningMode && !MidiPlayer.IsTimerRunning && !missingNote)
-        {
-            MidiPlayer.StartTimer();
-            MidiPlayer.Playback.Start();
-        }
     }
+
+    /// <summary>Moves the piece, and practice along with it, to a point in seconds.</summary>
+    private static void SeekTo(double seconds)
+    {
+        MidiPlayer.MoveTo(seconds);
+        MidiPlayer.Timer = (float)seconds * 100 * FallSpeedVal;
+        _practice?.MoveTo(seconds);
+    }
+
+    private static float PieceDuration =>
+        (float)(MidiFileData.MidiFile?.GetDuration<MetricTimeSpan>().TotalSeconds ?? 0);
 
     private static void GetPlaybackInputs()
     {
@@ -720,24 +640,19 @@ public class ScreenCanvas
             if (UpDirection) mouseDeltaY = -mouseDeltaY;
             _panVelocity = Lerp(_panVelocity, mouseDeltaY, interpolationFactor);
             _panVelocity *= decelerationFactor;
-            float targetTime = Math.Clamp(MidiPlayer.Seconds + _panVelocity, 0, (float)MidiPlayer.Playback.GetDuration<MetricTimeSpan>().TotalSeconds);
-            var newTime = Lerp(MidiPlayer.Seconds, targetTime, interpolationFactor);
-            long ms = (long)(newTime * 1000000);
-            MidiPlayer.Playback.MoveToTime(new MetricTimeSpan(ms));
-            MidiPlayer.Seconds = newTime;
-            MidiPlayer.Timer = MidiPlayer.Seconds * 100 * FallSpeedVal;
+            float targetTime = Math.Clamp(MidiPlayer.Seconds + _panVelocity, 0, PieceDuration);
+            SeekTo(Lerp(MidiPlayer.Seconds, targetTime, interpolationFactor));
         }
 
         if (ImGui.IsKeyPressed(ImGuiKey.Space, false))
         {
-            MidiPlayer.IsTimerRunning = !MidiPlayer.IsTimerRunning;
-            if (MidiPlayer.IsTimerRunning)
+            if (MidiPlayer.IsPlaybackRequested)
             {
-                MidiPlayer.Playback.Start();
+                MidiPlayer.PausePlayback();
             }
             else
             {
-                MidiPlayer.Playback.Stop();
+                MidiPlayer.RequestPlayback();
             }
         }
 
@@ -754,19 +669,13 @@ public class ScreenCanvas
         if (ImGui.IsKeyPressed(ImGuiKey.RightArrow))
         {
             float n = ImGui.GetIO().KeyCtrl ? 0.1f : 1f;
-            var newTime = Math.Clamp(MidiPlayer.Seconds + n, 0, (float)MidiFileData.MidiFile.GetDuration<MetricTimeSpan>().TotalSeconds);
-            long ms = (long)(newTime * 1000000);
-            MidiPlayer.Playback.MoveToTime(new MetricTimeSpan(ms));
-            MidiPlayer.Timer = newTime * 100 * FallSpeedVal;
+            SeekTo(Math.Clamp(MidiPlayer.Seconds + n, 0, PieceDuration));
         }
 
         if (ImGui.IsKeyPressed(ImGuiKey.LeftArrow))
         {
             float n = ImGui.GetIO().KeyCtrl ? 0.1f : 1f;
-            var newTime = Math.Clamp(MidiPlayer.Seconds - n, 0, (float)MidiFileData.MidiFile.GetDuration<MetricTimeSpan>().TotalSeconds);
-            long ms = (long)(newTime * 1000000);
-            MidiPlayer.Playback.MoveToTime(new MetricTimeSpan(ms));
-            MidiPlayer.Timer = newTime * 100 * FallSpeedVal;
+            SeekTo(Math.Clamp(MidiPlayer.Seconds - n, 0, PieceDuration));
         }
     }
 
@@ -937,12 +846,10 @@ public class ScreenCanvas
         ImGuiTheme.Style.Colors[(int)ImGuiCol.SliderGrab] = ThemeManager.RightHandCol;
         ImGuiTheme.Style.Colors[(int)ImGuiCol.SliderGrabActive] = ThemeManager.RightHandCol;
 
-        if (ImGui.SliderFloat("##Progress slider", ref MidiPlayer.Seconds, 0, (float)MidiFileData.MidiFile.GetDuration<MetricTimeSpan>().TotalSeconds, "%.1f",
+        if (ImGui.SliderFloat("##Progress slider", ref MidiPlayer.Seconds, 0, PieceDuration, "%.1f",
             ImGuiSliderFlags.NoRoundToFormat | ImGuiSliderFlags.AlwaysClamp | ImGuiSliderFlags.NoInput))
         {
-            long ms = (long)(MidiPlayer.Seconds * 1000000);
-            MidiPlayer.Playback.MoveToTime(new MetricTimeSpan(ms));
-            MidiPlayer.Timer = MidiPlayer.Seconds * 100 * FallSpeedVal;
+            SeekTo(MidiPlayer.Seconds);
         }
         _isProgressBarActive = ImGui.IsItemActive();
         _isProgressBarHovered = ImGui.IsItemHovered();
@@ -979,8 +886,7 @@ public class ScreenCanvas
             ImGuiTheme.Style.Colors[(int)ImGuiCol.Text] = playColor;
             if (ImGui.Button($"{FontAwesome6.Play}", new(ImGuiUtils.FixedSize(new Vector2(50)).X, ImGui.GetWindowSize().Y)))
             {
-                MidiPlayer.Playback.Start();
-                MidiPlayer.StartTimer();
+                MidiPlayer.RequestPlayback();
             }
             ImGuiTheme.Style.Colors[(int)ImGuiCol.Text] = Vector4.One;
             var pauseColor = MidiPlayer.IsTimerRunning ? Vector4.One : new(0.70f, 0.22f, 0.22f, 1);
@@ -989,8 +895,7 @@ public class ScreenCanvas
             ImGuiTheme.Style.Colors[(int)ImGuiCol.Text] = pauseColor;
             if (ImGui.Button($"{FontAwesome6.Pause}", new(ImGuiUtils.FixedSize(new Vector2(50)).X, ImGui.GetWindowSize().Y)))
             {
-                MidiPlayer.Playback.Stop();
-                MidiPlayer.IsTimerRunning = false;
+                MidiPlayer.PausePlayback();
             }
             ImGuiTheme.Style.Colors[(int)ImGuiCol.Text] = Vector4.One;
             ImGui.SameLine();
@@ -998,15 +903,12 @@ public class ScreenCanvas
             if (ImGui.Button($"{FontAwesome6.Stop}", new(ImGuiUtils.FixedSize(new Vector2(50)).X, ImGui.GetWindowSize().Y)) || ImGui.IsKeyPressed(ImGuiKey.Backspace, false))
             {
                 IOHandle.ReleaseHeldNotes();
-                MidiPlayer.Playback.Stop();
-                MidiPlayer.Playback.MoveToStart();
-                MidiPlayer.IsTimerRunning = false;
-                MidiPlayer.Timer = 0;
+                MidiPlayer.PausePlayback();
+                SeekTo(0);
 
                 // back to the top is a new attempt: bank the run, then start counting again
                 ScoreBook.RecordRun(MidiFileData.FileName, PracticeStats.CorrectNotes, PracticeStats.WrongNotes);
                 PracticeStats.Reset();
-                ForgetStrikeClaims();
             }
 #if OT_WINDOWS
             ImGui.SameLine();
@@ -1021,17 +923,14 @@ public class ScreenCanvas
                         ScreenRecorder.StartRecording();
                         if (CoreSettings.VideoRecStartsPlayback)
                         {
-                            MidiPlayer.Playback.Start();
-                            MidiPlayer.StartTimer();
+                            MidiPlayer.RequestPlayback();
                         }
                         break;
                     case RecorderStatus.Recording:
                         ScreenRecorder.EndRecording();
                         IOHandle.ReleaseHeldNotes();
-                        MidiPlayer.Playback.Stop();
-                        MidiPlayer.Playback.MoveToStart();
-                        MidiPlayer.IsTimerRunning = false;
-                        MidiPlayer.Timer = 0;
+                        MidiPlayer.PausePlayback();
+                        SeekTo(0);
                         break;
                 }
             }
@@ -1479,12 +1378,12 @@ public class ScreenCanvas
         ImGui.SetCursorScreenPos(new(ImGuiUtils.FixedSize(new Vector2(25)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
         if (ImGui.Button(FontAwesome6.ArrowLeftLong, ImGuiUtils.FixedSize(new Vector2(100, 50))) || ImGui.IsKeyPressed(ImGuiKey.Escape, false))
         {
-            MidiPlayer.Playback?.Stop();
+            MidiPlayer.PausePlayback();
             MidiPlayer.Playback?.MoveToStart();
-            MidiPlayer.IsTimerRunning = false;
             MidiPlayer.Timer = 0;
             ScoreBook.RecordRun(MidiFileData.FileName, PracticeStats.CorrectNotes, PracticeStats.WrongNotes);
             SetLearningMode(false);
+            _practice = null;
             var route = playMode ? Enums.Windows.Home : Enums.Windows.MidiBrowser;
             WindowsManager.SetWindow(route);
         }
