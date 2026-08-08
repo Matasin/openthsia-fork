@@ -2,6 +2,7 @@
 using ImGuiNET;
 using Openthesia.Core;
 using Openthesia.Core.Midi;
+using Openthesia.Core.FileDialogs;
 using Openthesia.Core.Platform;
 using Openthesia.Settings;
 using Openthesia.Ui.Helpers;
@@ -181,9 +182,37 @@ public class MidiBrowserWindow : ImGuiWindow
         if (files.Count == 0)
         {
             ImGui.Spacing();
-            ImGui.TextDisabled(_midiFiles.Count == 0
-                ? "Nothing found. Add a folder under Settings, Midi paths, or use Open file."
-                : "No midi file matches the search.");
+
+            if (_midiFiles.Count > 0)
+            {
+                ImGui.TextDisabled("No midi file matches the search.");
+                return;
+            }
+
+            ImGui.TextDisabled($"No midi files in {string.Join(", ", MidiPathsManager.MidiPaths.Select(CompactPath))}.");
+            ImGui.Spacing();
+
+            // the fix is a folder, so offer the folder picker rather than a route to Settings
+            if (ImGui.Button($"{FontAwesome6.FolderPlus}  Add a folder", ImGuiUtils.FixedSize(new Vector2(160, 34))))
+            {
+                var picker = new FolderPicker { InputPath = MidiPathsManager.MidiPaths.FirstOrDefault() };
+                if (picker.ShowDialog(Program._window.Handle) == true
+                    && !MidiPathsManager.MidiPaths.Contains(picker.ResultPath))
+                {
+                    MidiPathsManager.MidiPaths.Add(picker.ResultPath);
+                    _timeSinceScan = float.MaxValue;
+                }
+            }
+
+            ImGui.SameLine();
+            if (ImGui.Button($"{FontAwesome6.FileImport}  Open a file", ImGuiUtils.FixedSize(new Vector2(160, 34)))
+                && MidiFileHandler.OpenMidiDialog())
+            {
+                MidiPlayer.Playback.Start();
+                MidiPlayer.Playback.Stop();
+                WindowsManager.SetWindow(Enums.Windows.ModeSelection);
+            }
+
             return;
         }
 
