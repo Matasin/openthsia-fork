@@ -79,6 +79,9 @@ public sealed class PracticeSession
     private readonly HashSet<int> _awaited = new();
     private readonly HashSet<int> _restrike = new();
 
+    /// <summary>Where the clock stood last tick, so a jump can be told from a frame going by.</summary>
+    private double _lastTickSeconds = double.NegativeInfinity;
+
     private PracticeSession(Chord[] chords) => _chords = chords;
 
     /// <summary>Keys the piece is waiting for right now.</summary>
@@ -155,6 +158,7 @@ public sealed class PracticeSession
         _holding.Clear();
         _awaited.Clear();
         _restrike.Clear();
+        _lastTickSeconds = seconds;
         IsBlocked = false;
     }
 
@@ -165,6 +169,16 @@ public sealed class PracticeSession
     /// <param name="holdShare">Share of a note's written length its key has to be held for, 0 to 1.</param>
     public PracticeVerdict Tick(double nowSeconds, KeyboardSnapshot keyboard, double holdShare)
     {
+        /* The clock is expected to move forwards a frame at a time. Anything else is the piece being
+           put somewhere else — a restart, a repeat, a seek made without going through the app — and
+           the chord being waited for is then the wrong one. Waiting on it anyway leaves practice a
+           part of the piece behind the sound, silently, which is worse than finding the place again. */
+        if (nowSeconds < _lastTickSeconds)
+        {
+            MoveTo(nowSeconds);
+        }
+        _lastTickSeconds = nowSeconds;
+
         _awaited.Clear();
         _restrike.Clear();
         _holding.RemoveAll(note => nowSeconds >= note.HoldDeadline(holdShare));

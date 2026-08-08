@@ -240,6 +240,31 @@ public class PracticeSessionTests
         Assert.True(session.IsFinished);
     }
 
+    /// <summary>
+    /// A restart moves the playback, and not every restart goes through the app's own seek. If the
+    /// session kept its place it would sit waiting for a chord the piece has not reached yet, and
+    /// every chord before it would play itself.
+    /// </summary>
+    [Fact]
+    public void Finds_its_place_again_when_the_piece_is_put_back()
+    {
+        var session = SessionOf(Note(60, 0), Note(62, 1), Note(64, 2));
+        var keyboard = new FakeKeyboard();
+
+        keyboard.Strike(60);
+        Assert.False(session.Tick(0, keyboard.Take(), NoHold).IsBlocked);
+        keyboard.Release(60).Strike(62);
+        Assert.False(session.Tick(1, keyboard.Take(), NoHold).IsBlocked);
+
+        keyboard.Release(62);
+        Assert.True(session.Tick(2, keyboard.Take(), NoHold).IsBlocked);
+        Assert.Equal([64], session.KeysAwaited);
+
+        // The clock has gone back without anyone telling the session.
+        Assert.True(session.Tick(0, keyboard.Take(), NoHold).IsBlocked);
+        Assert.Equal([60], session.KeysAwaited);
+    }
+
     [Fact]
     public void A_piece_with_nothing_owed_never_blocks()
     {
