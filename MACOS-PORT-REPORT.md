@@ -197,6 +197,20 @@ cd ~/openthesia-fork/tools/midicheck && dotnet run -c Release
 | Browser rework | Folder shown per row, cached folder scan instead of a filesystem hit every frame, empty and no-match states. |
 | Open a file from the command line | `open -a Openthesia --args song.mid`. |
 | Video recording settings hidden | The feature has no macOS backend, so the settings section is compiled out too. |
+| Practice decided on the clock | `PracticeSession` reads which chord is owed, whether a strike may answer it and how long a key is held from the playback clock. It was read off the screen before — a note counted as arriving when its block overlapped the keyboard line — which fails differently at every frame rate. Nothing in it knows about pixels or the loaded file, so it is covered by tests. |
+| Section repeat, count-in, metronome | The detected sections can be stepped through and one of them repeated until it is clean, with a bar counted in before each pass and a click on the beat. Practice mode stops at every note, so the piece keeps no tempo of its own without one. |
+| Accuracy per piece | Notes struck when Openthesia asked for them against notes struck when it did not, banked per file as a best run. |
+
+## Tests and CI
+
+`tests/Openthesia.Tests` covers the parts whose output is only visible as behaviour: which notes
+practice waits for, which hand a note lands in, where a section starts, how a section is cut and how
+a bar is counted in. `.github/workflows/build.yml` builds macOS and Windows and runs them, since
+every change made here has to leave the Windows build alone.
+
+```sh
+dotnet test tests/Openthesia.Tests/Openthesia.Tests.csproj
+```
 
 ## Known limitations on macOS
 

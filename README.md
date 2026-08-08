@@ -25,6 +25,7 @@ In the Play mode you can visualize midi inputs as rising note blocks and also re
 - **Fully customizable**: change background and note blocks color, turn on notes glowing effect
 - **Midi playback**: play and visualize midi files at different speeds, tempo and notes direction
 - **Learning mode**: wait for the right key input before going to the next note
+- **Practice a section**: repeat one part of a piece until it is clean, with a count-in and a metronome
 - **Play mode**: visualize midi input realtime and record it to export it as a midi file
 - **Hands separation**: differentiate between left and right hand with colors
 - **SoundFonts support**: built-in and external sounds support through .sf2 files
