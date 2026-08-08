@@ -26,6 +26,13 @@ public static class CoreSettings
     private static bool _fpsCounter;
     public static ref bool FpsCounter => ref _fpsCounter;
 
+    /// <summary>
+    /// How much of a note's written length has to be held before practice mode moves on, in percent.
+    /// Zero means a tap is enough; a hundred means the key is held for the whole note.
+    /// </summary>
+    private static int _holdStrictness = 50;
+    public static ref int HoldStrictness => ref _holdStrictness;
+
     private static bool _autoHandSplit = true;
     public static ref bool AutoHandSplit => ref _autoHandSplit;
 
@@ -99,6 +106,11 @@ public static class CoreSettings
     public static void SetFpsCounter(bool onoff)
     {
         _fpsCounter = onoff;
+    }
+
+    public static void SetHoldStrictness(int percent)
+    {
+        _holdStrictness = Math.Clamp(percent, 0, 100);
     }
 
     public static void SetAutoHandSplit(bool onoff)

@@ -148,6 +148,12 @@ if (midiPath != null)
     int expectedStops = expectedPositions.Count;
     var seenPositions = new List<float>();
 
+    if (int.TryParse(Environment.GetEnvironmentVariable("RC_HOLD"), out var hold))
+    {
+        Openthesia.Settings.CoreSettings.SetHoldStrictness(hold);
+    }
+    Console.WriteLine($"Hold strictness: {Openthesia.Settings.CoreSettings.HoldStrictness}%");
+
     MidiPlayer.Playback.MoveToStart();
     MidiPlayer.Timer = 0;
     MidiPlayer.StartTimer();

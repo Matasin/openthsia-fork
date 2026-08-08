@@ -609,6 +609,10 @@ public class SettingsWindow : ImGuiWindow
             "voices when it has them and the note register otherwise.\n" +
             "Hands you edit yourself are saved per file and always take priority.");
 
+        ImGui.SliderInt("Hold notes", ref HoldStrictness, 0, 100, "%d%%", ImGuiSliderFlags.AlwaysClamp);
+        Drawings.Tooltip("How much of a note's written length has to be held before practice mode " +
+            "moves on. 0% lets a tap through, 100% holds you to the whole note.");
+
         if (ImGui.Checkbox("Mute Openthesia", ref MutedOutput))
         {
             MidiPlayer.SoundFontEngine?.ApplyOutputMute();

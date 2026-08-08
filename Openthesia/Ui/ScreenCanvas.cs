@@ -90,10 +90,18 @@ public class ScreenCanvas
     /// </summary>
     private static readonly HashSet<int> _keysNeedingRestrike = new();
 
+    /// <summary>Keys whose next note is due this frame, and keys let go before a note was held out.</summary>
+    private static readonly HashSet<int> _keysArrived = new();
+    private static readonly HashSet<int> _keysReleasedEarly = new();
+
     public static bool NeedsRestrike(int noteNumber) => _keysNeedingRestrike.Contains(noteNumber);
 
-    /// <summary>Which note each key's current strike was spent on, so one strike answers one note.</summary>
-    private static readonly Dictionary<int, (int Strike, int NoteIndex)> _strikeClaims = new();
+    /// <summary>
+    /// Which moment of the piece each key's current strike was spent on. Keyed by the onset rather
+    /// than the note, because files routinely carry the same key twice at the same instant and one
+    /// press of a key is what plays all of them.
+    /// </summary>
+    private static readonly Dictionary<int, (int Strike, long Onset)> _strikeClaims = new();
 
     public static void ForgetStrikeClaims() => _strikeClaims.Clear();
 
@@ -101,7 +109,7 @@ public class ScreenCanvas
     /// True when the key is down and its current strike either already answered this note or has not
     /// answered any note yet. A note held over from the note before cannot answer again.
     /// </summary>
-    public static bool IsAnsweredByStrike(int index, int noteNumber)
+    public static bool IsAnsweredByStrike(long onset, int noteNumber)
     {
         if (!IOHandle.PressedKeys.Contains(noteNumber))
         {
@@ -111,10 +119,10 @@ public class ScreenCanvas
         int strike = IOHandle.StrikeCount(noteNumber);
         if (_strikeClaims.TryGetValue(noteNumber, out var claim) && claim.Strike == strike)
         {
-            return claim.NoteIndex == index;
+            return claim.Onset == onset;
         }
 
-        _strikeClaims[noteNumber] = (strike, index);
+        _strikeClaims[noteNumber] = (strike, onset);
         return true;
     }
 
@@ -286,6 +294,8 @@ public class ScreenCanvas
         bool missingNote = false;
         _keysAskedFor.Clear();
         _keysNeedingRestrike.Clear();
+        _keysArrived.Clear();
+        _keysReleasedEarly.Clear();
         foreach (Note note in notes)
         {
             if (MidiChannels.IsMuted(note.Channel))
@@ -340,14 +350,34 @@ public class ScreenCanvas
                        line by the first check, so a window that stops at the line never catches it. */
                     bool hasArrived = py2 >= PianoRenderer.P.Y - triggerWindow && py2 <= PianoRenderer.P.Y + triggerWindow;
 
-                    if (hasArrived && IsNoteEnabled(index))
+                    /* A tap is not playing a long note. The key has to stay down for the share of
+                       the note's length set in Settings, measured as the block crossing the line. */
+                    float requiredHold = length * 100f * (CoreSettings.HoldStrictness / 100f);
+                    bool mustStillHold = requiredHold > triggerWindow
+                                         && py2 > PianoRenderer.P.Y + triggerWindow
+                                         && py2 <= PianoRenderer.P.Y + requiredHold;
+
+                    if ((hasArrived || mustStillHold) && IsNoteEnabled(index))
                     {
                         _keysAskedFor.Add(note.NoteNumber);
                     }
 
                     if (hasArrived)
                     {
-                        if (IsNoteEnabled(index) && !IsAnsweredByStrike(index, note.NoteNumber))
+                        /* Once the next note on this key is due, the one before it stops being held
+                           against the player: otherwise the old note wants the key down while the new
+                           one wants it struck again, and neither can be answered. */
+                        _keysArrived.Add(note.NoteNumber);
+                    }
+                    else if (mustStillHold && IsNoteEnabled(index)
+                             && !IOHandle.PressedKeys.Contains(note.NoteNumber))
+                    {
+                        _keysReleasedEarly.Add(note.NoteNumber);
+                    }
+
+                    if (hasArrived)
+                    {
+                        if (IsNoteEnabled(index) && !IsAnsweredByStrike(note.Time, note.NoteNumber))
                         {
                             if (IOHandle.PressedKeys.Contains(note.NoteNumber))
                             {
@@ -612,6 +642,14 @@ public class ScreenCanvas
             }
             index++;
         }
+        // letting a note go too early only counts while nothing new is asking for that key
+        if (IsLearningMode && !missingNote && _keysReleasedEarly.Except(_keysArrived).Any())
+        {
+            missingNote = true;
+            MidiPlayer.StopTimer();
+            MidiPlayer.Playback.Stop();
+        }
+
         if (IsLearningMode && !MidiPlayer.IsTimerRunning && !missingNote)
         {
             MidiPlayer.StartTimer();
