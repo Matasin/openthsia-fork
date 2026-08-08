@@ -21,6 +21,7 @@ public static class ProgramData
         Directory.CreateDirectory(Path.Combine(UserFolders.ApplicationData, "Openthesia"));
         Directory.CreateDirectory(HandsDataPath);
         LoadSettings();
+        ScoreBook.Load();
         ImGuiTheme.PushTheme();
 
         // Always create the SoundFonts directory if it doesn't exist (this is mainly for when building from source)

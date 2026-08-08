@@ -73,6 +73,13 @@ public class MidiBrowserWindow : ImGuiWindow
 
         bool clicked = ImGui.Selectable($"{FontAwesome6.Music}   {name}##{idSuffix}");
 
+        var best = ScoreBook.Best(Path.GetFileName(filePath));
+        if (best != null)
+        {
+            ImGui.SameLine();
+            ImGui.TextDisabled($"{best.BestAccuracy * 100:0}%");
+        }
+
         float folderWidth = ImGui.CalcTextSize(folder).X;
         if (folderWidth > 0 && folderWidth < rowWidth / 2)
         {

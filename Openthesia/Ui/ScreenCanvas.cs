@@ -936,6 +936,11 @@ public class ScreenCanvas
                 MidiPlayer.Playback.MoveToStart();
                 MidiPlayer.IsTimerRunning = false;
                 MidiPlayer.Timer = 0;
+
+                // back to the top is a new attempt: bank the run, then start counting again
+                ScoreBook.RecordRun(MidiFileData.FileName, PracticeStats.CorrectNotes, PracticeStats.WrongNotes);
+                PracticeStats.Reset();
+                ForgetStrikeClaims();
             }
 #if OT_WINDOWS
             ImGui.SameLine();
@@ -1214,7 +1219,16 @@ public class ScreenCanvas
         ImGui.ProgressBar(total == 0 ? 0f : accuracy, ImGuiUtils.FixedSize(new Vector2(180, 22)),
             total == 0 ? "no notes yet" : $"{accuracy * 100:0}%  ·  {PracticeStats.WrongNotes} wrong");
         ImGui.PopStyleColor();
-        Drawings.Tooltip("Notes struck when Openthesia asked for them, against notes struck when it did not");
+        Drawings.Tooltip("Notes struck when Openthesia asked for them, against notes struck when it did not.\n" +
+            "Stop banks the run and starts a new one.");
+
+        var best = ScoreBook.Best(MidiFileData.FileName);
+        if (best != null)
+        {
+            ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X,
+                CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(225)).Y));
+            ImGui.TextDisabled($"best {best.BestAccuracy * 100:0}%  ·  {best.Attempts} tries");
+        }
     }
 
     /// <summary>
@@ -1349,6 +1363,7 @@ public class ScreenCanvas
             MidiPlayer.Playback?.MoveToStart();
             MidiPlayer.IsTimerRunning = false;
             MidiPlayer.Timer = 0;
+            ScoreBook.RecordRun(MidiFileData.FileName, PracticeStats.CorrectNotes, PracticeStats.WrongNotes);
             SetLearningMode(false);
             var route = playMode ? Enums.Windows.Home : Enums.Windows.MidiBrowser;
             WindowsManager.SetWindow(route);
