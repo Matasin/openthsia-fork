@@ -15,6 +15,13 @@ public static class HandSplitter
     /// <summary>Widest interval one hand is asked to cover, an octave plus a major second.</summary>
     private const int MaxHandSpan = 14;
 
+    /// <summary>
+    /// Smallest gap inside a chord that can be two voices rather than one hand's harmony. Thirds,
+    /// fourths and fifths are shapes a hand plays; a fifth or more of empty space between two groups
+    /// of notes, with a hand already sitting either side of it, is two hands meeting in the middle.
+    /// </summary>
+    private const int TwoVoiceGap = 7;
+
     /// <summary>How fast a hand's centre follows what it has just played.</summary>
     private const float AnchorFollow = 0.4f;
 
@@ -142,6 +149,13 @@ public static class HandSplitter
         var rightHeld = new List<(int Pitch, long End)>();
         var leftHeld = new List<(int Pitch, long End)>();
 
+        /* Where each hand last actually played. The anchors are seeded from the whole piece, so a
+           piece that opens far from its own average starts with both of them in the wrong place —
+           this one opens with the left hand a fifth above its seeded centre. What a hand has just
+           played is better evidence of where it is than an average of the page. */
+        float? leftLast = null;
+        float? rightLast = null;
+
         // The hand a figure was played with last time, so repeats of a bar keep their colour.
         var lastHandOfFigure = new Dictionary<int, bool>();
 
@@ -163,6 +177,11 @@ public static class HandSplitter
                 {
                     hands[chord[i]] = i > cut;
                 }
+            }
+            else if (TrySplitTwoVoices(notes, chord, hands, leftHeld, rightHeld,
+                         leftLast ?? leftAnchor, rightLast ?? rightAnchor))
+            {
+                // Two voices meeting inside one hand's reach, each already assigned to its own hand.
             }
             else
             {
@@ -186,7 +205,7 @@ public static class HandSplitter
                     /* Neither hand reaches, which happens under a pedalled chord. Comparing the
                        resulting spans just follows whichever hand happens to hold less and makes the
                        colours flicker, so fall back to which hand this register belongs to. */
-                    isRight = Math.Abs(centre - rightAnchor) <= Math.Abs(centre - leftAnchor);
+                    isRight = IsNearerRight(centre, leftLast ?? leftAnchor, rightLast ?? rightAnchor);
                 }
                 else if (lastHandOfFigure.TryGetValue(lowest, out bool previousHand))
                 {
@@ -194,7 +213,7 @@ public static class HandSplitter
                 }
                 else
                 {
-                    isRight = Math.Abs(centre - rightAnchor) <= Math.Abs(centre - leftAnchor);
+                    isRight = IsNearerRight(centre, leftLast ?? leftAnchor, rightLast ?? rightAnchor);
                 }
 
                 lastHandOfFigure[lowest] = isRight;
@@ -219,9 +238,75 @@ public static class HandSplitter
 
             UpdateAnchor(notes, chord, hands, isRightHand: true, ref rightAnchor);
             UpdateAnchor(notes, chord, hands, isRightHand: false, ref leftAnchor);
+            UpdateLast(notes, chord, hands, isRightHand: true, ref rightLast);
+            UpdateLast(notes, chord, hands, isRightHand: false, ref leftLast);
         }
 
         return hands.ToList();
+    }
+
+    /// <summary>
+    /// Splits a chord narrow enough for one hand when it is really two voices meeting in the middle.
+    ///
+    /// Without this, a chord inside one hand's reach went to one hand whole, so an accompaniment note
+    /// and a melody note a sixth apart were played by the same hand while the notes either side of
+    /// them stayed in different ones. On a piece written as a single track that is most of the piece:
+    /// the file the check was tuned against had the left hand asked to span three octaves at once.
+    ///
+    /// Only two things make it a split: a gap inside the chord too wide to be one hand's harmony, and
+    /// the two hands already sitting either side of that gap.
+    /// </summary>
+    private static bool TrySplitTwoVoices(IReadOnlyList<Note> notes, List<int> chord, bool[] hands,
+        List<(int Pitch, long End)> leftHeld, List<(int Pitch, long End)> rightHeld,
+        float leftAnchor, float rightAnchor)
+    {
+        if (chord.Count < 2)
+        {
+            return false;
+        }
+
+        int cut = -1;
+        int widestGap = 0;
+        for (int i = 0; i < chord.Count - 1; i++)
+        {
+            int gap = notes[chord[i + 1]].NoteNumber - notes[chord[i]].NoteNumber;
+            if (gap > widestGap)
+            {
+                widestGap = gap;
+                cut = i;
+            }
+        }
+
+        if (widestGap < TwoVoiceGap)
+        {
+            return false; // a shape one hand plays, not two voices
+        }
+
+        float lowerCentre = (float)chord.Take(cut + 1).Average(i => (int)notes[i].NoteNumber);
+        float upperCentre = (float)chord.Skip(cut + 1).Average(i => (int)notes[i].NoteNumber);
+
+        bool eachBelongsToItsOwnHand =
+            Math.Abs(lowerCentre - leftAnchor) < Math.Abs(lowerCentre - rightAnchor) &&
+            Math.Abs(upperCentre - rightAnchor) < Math.Abs(upperCentre - leftAnchor);
+        if (!eachBelongsToItsOwnHand)
+        {
+            return false;
+        }
+
+        int lowest = notes[chord[0]].NoteNumber;
+        int highest = notes[chord[^1]].NoteNumber;
+        if (SpanWith(leftHeld, lowest, notes[chord[cut]].NoteNumber) > MaxHandSpan ||
+            SpanWith(rightHeld, notes[chord[cut + 1]].NoteNumber, highest) > MaxHandSpan)
+        {
+            return false; // one of the hands could not hold its half along with what it already has
+        }
+
+        for (int i = 0; i < chord.Count; i++)
+        {
+            hands[chord[i]] = i > cut;
+        }
+
+        return true;
     }
 
     /// <summary>Interval a hand would have to cover to add this chord to what it already holds.</summary>
@@ -263,6 +348,20 @@ public static class HandSplitter
         }
 
         return best;
+    }
+
+    private static bool IsNearerRight(float pitch, float leftAt, float rightAt) =>
+        Math.Abs(pitch - rightAt) <= Math.Abs(pitch - leftAt);
+
+    /// <summary>Where a hand played this onset, kept only if it played at all.</summary>
+    private static void UpdateLast(IReadOnlyList<Note> notes, List<int> chord, bool[] hands,
+        bool isRightHand, ref float? last)
+    {
+        var assigned = chord.Where(i => hands[i] == isRightHand).ToList();
+        if (assigned.Count > 0)
+        {
+            last = (float)assigned.Average(i => (int)notes[i].NoteNumber);
+        }
     }
 
     private static void UpdateAnchor(IReadOnlyList<Note> notes, List<int> chord, bool[] hands,

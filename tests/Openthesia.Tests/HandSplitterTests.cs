@@ -83,6 +83,34 @@ public class HandSplitterTests
         }
     }
 
+    /// <summary>
+    /// A piece written as one track, accompaniment climbing under the melody until the two are a
+    /// sixth apart. A chord that narrow used to go to one hand whole, and the figure memory then
+    /// spread that reading through the rest of the piece.
+    /// </summary>
+    [Fact]
+    public void Splits_two_voices_that_meet_within_one_hand_reach()
+    {
+        int[] accompaniment = [72, 76, 79, 74, 78, 81];
+        int[] melody = [93, 95, 88, 91, 90, 88];
+
+        var notes = new List<Note>();
+        for (int step = 0; step < accompaniment.Length; step++)
+        {
+            long time = step * MidiBuilder.TicksPerQuarterNote;
+            notes.Add(MidiBuilder.Note(accompaniment[step], time));
+            notes.Add(MidiBuilder.Note(melody[step], time));
+        }
+
+        var hands = Split(notes);
+
+        for (int step = 0; step < accompaniment.Length; step++)
+        {
+            Assert.False(hands[step * 2], $"{accompaniment[step]} is accompaniment and belongs to the left hand");
+            Assert.True(hands[step * 2 + 1], $"{melody[step]} is melody and belongs to the right hand");
+        }
+    }
+
     [Fact]
     public void Leaves_a_backing_part_alone()
     {
