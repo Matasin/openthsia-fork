@@ -112,12 +112,12 @@ public class ScreenCanvas
     /// </summary>
     public static bool IsAnsweredByStrike(long onset, int noteNumber)
     {
-        if (!IOHandle.PressedKeys.Contains(noteNumber))
+        if (!IOHandle.Keyboard.IsPressed(noteNumber))
         {
             return false;
         }
 
-        int strike = IOHandle.StrikeCount(noteNumber);
+        int strike = IOHandle.Keyboard.StrikeCount(noteNumber);
         if (_strikeClaims.TryGetValue(noteNumber, out var claim) && claim.Strike == strike)
         {
             return claim.Onset == onset;
@@ -131,6 +131,33 @@ public class ScreenCanvas
 
     public static bool IsWrongKey(int noteNumber) =>
         IsLearningMode && _keysAskedFor.Count > 0 && !_keysAskedFor.Contains(noteNumber);
+
+    /// <summary>
+    /// Scores the strikes that arrived since the last frame against the keys practice mode is asking
+    /// for. Both halves belong on the render thread: the asked-for set is emptied and refilled every
+    /// frame, so a strike scored the instant it arrives is scored against whatever the set happened
+    /// to hold at that moment — as easily nothing at all as the answer the player just gave.
+    /// </summary>
+    private static void ScoreStrikes()
+    {
+        // Nothing was being asked for, so nothing the player did was either an answer or a mistake.
+        if (_keysAskedFor.Count == 0)
+        {
+            return;
+        }
+
+        foreach (int noteNumber in IOHandle.Keyboard.NewStrikes)
+        {
+            if (_keysAskedFor.Contains(noteNumber))
+            {
+                PracticeStats.CountCorrect();
+            }
+            else
+            {
+                PracticeStats.CountWrong();
+            }
+        }
+    }
 
     private static bool IsBackingNote(int index) =>
         !MidiChannels.IsPractice(MidiFileData.Notes[index].Channel);
@@ -170,6 +197,8 @@ public class ScreenCanvas
 
     private static void DrawInputNotes()
     {
+        IOHandle.ApplyPlayModeInput();
+
         var speed = 100f * ImGui.GetIO().DeltaTime * FallSpeedVal;
         var drawList = ImGui.GetWindowDrawList();
 
@@ -371,7 +400,7 @@ public class ScreenCanvas
                         _keysArrived.Add(note.NoteNumber);
                     }
                     else if (mustStillHold && IsNoteEnabled(index)
-                             && !IOHandle.PressedKeys.Contains(note.NoteNumber))
+                             && !IOHandle.Keyboard.IsPressed(note.NoteNumber))
                     {
                         _keysReleasedEarly.Add(note.NoteNumber);
                     }
@@ -380,7 +409,7 @@ public class ScreenCanvas
                     {
                         if (IsNoteEnabled(index) && !IsAnsweredByStrike(note.Time, note.NoteNumber))
                         {
-                            if (IOHandle.PressedKeys.Contains(note.NoteNumber))
+                            if (IOHandle.Keyboard.IsPressed(note.NoteNumber))
                             {
                                 _keysNeedingRestrike.Add(note.NoteNumber);
                             }
@@ -643,6 +672,11 @@ public class ScreenCanvas
             }
             index++;
         }
+        if (IsLearningMode)
+        {
+            ScoreStrikes();
+        }
+
         // letting a note go too early only counts while nothing new is asking for that key
         if (IsLearningMode && !missingNote && _keysReleasedEarly.Except(_keysArrived).Any())
         {

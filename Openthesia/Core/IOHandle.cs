@@ -1,4 +1,5 @@
-﻿using Melanchall.DryWetMidi.Common;
+﻿using System.Collections.Concurrent;
+using Melanchall.DryWetMidi.Common;
 using Melanchall.DryWetMidi.Core;
 using Melanchall.DryWetMidi.Multimedia;
 using Openthesia.Core.Midi;
@@ -19,18 +20,38 @@ public static class IOHandle
     private const int ProgramChangeCommand = 0xC0;
     private const int PitchBendCommand = 0xE0;
 
-    public static List<int> PressedKeys { get; private set; } = new();
-
     /// <summary>
-    /// How many times each key has been struck. Practice mode answers a note with one strike, so a
-    /// note that follows another on the same key needs the count to have gone up: a key held down
-    /// from the note before cannot carry the next one.
+    /// Guards the keyboard state below. Note ons arrive on the input device's thread while the render
+    /// thread reads them, and a collection cannot be walked while another thread is writing it.
     /// </summary>
+    private static readonly object _keyboardLock = new();
+
+    private static readonly HashSet<int> _pressedKeys = new();
+
+    /// <summary>How many times each key has been struck, for practice mode to spend one per note.</summary>
     private static readonly Dictionary<int, int> _strikeCounts = new();
 
-    public static int StrikeCount(int noteNumber) => _strikeCounts.GetValueOrDefault(noteNumber);
+    /// <summary>Strikes that have not been shown to the render thread yet.</summary>
+    private static readonly List<int> _newStrikes = new();
 
-    public static List<NoteRect> NoteRects = new();
+    /// <summary>
+    /// The keyboard as of this frame. Read by everything on the render thread; replaced once a frame
+    /// by <see cref="CaptureKeyboard"/>.
+    /// </summary>
+    public static KeyboardSnapshot Keyboard { get; private set; } = KeyboardSnapshot.Empty;
+
+    /// <summary>
+    /// Takes the keyboard state for the frame about to be drawn. Called once, at the top of the
+    /// frame, so that what is drawn and what practice mode is scored against cannot disagree.
+    /// </summary>
+    public static void CaptureKeyboard()
+    {
+        lock (_keyboardLock)
+        {
+            Keyboard = new KeyboardSnapshot([.. _pressedKeys], new Dictionary<int, int>(_strikeCounts), [.. _newStrikes]);
+            _newStrikes.Clear();
+        }
+    }
 
     /// <summary>Notes whose release a sustain pedal is holding back, per channel.</summary>
     private static readonly HashSet<(int Channel, int Note)> _sustainedNotes = new();
@@ -51,6 +72,46 @@ public static class IOHandle
         public float FinalTime;
     }
 
+    /// <summary>
+    /// Blocks rising up the play-mode canvas. Owned by the render thread: input arrives on another
+    /// one and is handed over through <see cref="_playModeInput"/>.
+    /// </summary>
+    public static List<NoteRect> NoteRects = new();
+
+    private static readonly ConcurrentQueue<(int NoteNumber, bool IsBlack, bool IsOn)> _playModeInput = new();
+
+    /// <summary>
+    /// Turns the input queued since the last frame into blocks. Render thread only — the block's
+    /// starting position is the keyboard's position on screen, which only the render thread knows.
+    /// </summary>
+    public static void ApplyPlayModeInput()
+    {
+        while (_playModeInput.TryDequeue(out var input))
+        {
+            if (input.IsOn)
+            {
+                NoteRects.Add(new NoteRect
+                {
+                    KeyNum = input.NoteNumber,
+                    IsBlack = input.IsBlack,
+                    PY1 = PianoRenderer.P.Y,
+                    PY2 = PianoRenderer.P.Y,
+                    Time = 0f,
+                });
+                continue;
+            }
+
+            int index = NoteRects.FindIndex(rect => rect.KeyNum == input.NoteNumber && !rect.WasReleased);
+            if (index >= 0)
+            {
+                var rect = NoteRects[index];
+                rect.WasReleased = true;
+                rect.FinalTime = rect.Time;
+                NoteRects[index] = rect;
+            }
+        }
+    }
+
     private static void OnKeyPressed(int channel, SevenBitNumber noteNumber, SevenBitNumber velocity, bool isBlack)
     {
         // Check if sustain pedal is active
@@ -62,31 +123,16 @@ public static class IOHandle
 
         if (WindowsManager.Window == Enums.Windows.PlayMode)
         {
-            var note = new NoteRect()
-            {
-                KeyNum = noteNumber,
-                IsBlack = isBlack,
-                PY1 = PianoRenderer.P.Y,
-                PY2 = PianoRenderer.P.Y,
-                Time = 0f,
-            };
-            NoteRects.Add(note);
+            _playModeInput.Enqueue((noteNumber, isBlack, true));
         }
 
         MidiPlayer.SoundFontEngine?.PlayNote(channel, noteNumber, velocity);
-        PressedKeys.Add(noteNumber);
-        _strikeCounts[noteNumber] = _strikeCounts.GetValueOrDefault(noteNumber) + 1;
 
-        if (ScreenCanvasControls.IsLearningMode)
+        lock (_keyboardLock)
         {
-            if (ScreenCanvas.IsKeyAskedFor(noteNumber))
-            {
-                PracticeStats.CountCorrect();
-            }
-            else
-            {
-                PracticeStats.CountWrong();
-            }
+            _pressedKeys.Add(noteNumber);
+            _strikeCounts[noteNumber] = _strikeCounts.GetValueOrDefault(noteNumber) + 1;
+            _newStrikes.Add(noteNumber);
         }
     }
 
@@ -105,17 +151,13 @@ public static class IOHandle
 
         if (WindowsManager.Window == Enums.Windows.PlayMode)
         {
-            int index = NoteRects.FindIndex(x => x.KeyNum == noteNumber && !x.WasReleased);
-            if (index >= 0)
-            {
-                var n = NoteRects[index];
-                n.WasReleased = true;
-                n.FinalTime = n.Time;
-                NoteRects[index] = n;
-            }
+            _playModeInput.Enqueue((noteNumber, false, false));
         }
 
-        PressedKeys.Remove(noteNumber);
+        lock (_keyboardLock)
+        {
+            _pressedKeys.Remove(noteNumber);
+        }
     }
 
     private static void OnNoteOn(NoteOnEvent ev)
@@ -198,7 +240,7 @@ public static class IOHandle
         }
     }
 
-    public static void OnEventReceived(object sender, MidiEventReceivedEventArgs e)
+    public static void OnEventReceived(object? sender, MidiEventReceivedEventArgs e)
     {
 #if OT_WINDOWS
         if (CoreSettings.SoundEngine == Enums.SoundEngine.Plugins)
@@ -210,7 +252,7 @@ public static class IOHandle
         HandleMidiEvent(e.Event);
     }
 
-    public static void OnEventReceived(object sender, MidiEventPlayedEventArgs e)
+    public static void OnEventReceived(object? sender, MidiEventPlayedEventArgs e)
     {
         // return in learning mode to prevent key presses
         if (ScreenCanvasControls.IsLearningMode)
@@ -231,7 +273,13 @@ public static class IOHandle
     {
         _sustainedNotes.Clear();
         _sustainingChannels.Clear();
-        PressedKeys.Clear();
+
+        lock (_keyboardLock)
+        {
+            _pressedKeys.Clear();
+            _newStrikes.Clear();
+        }
+
         MidiPlayer.SoundFontEngine?.StopAllNotes();
     }
 

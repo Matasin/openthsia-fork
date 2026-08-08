@@ -78,7 +78,7 @@ public class PianoRenderer
 
             if (ImGui.IsMouseReleased(ImGuiMouseButton.Left) && !CoreSettings.KeyboardInput)
             {
-                if (IOHandle.PressedKeys.Contains(cur_key))
+                if (IOHandle.Keyboard.IsPressed(cur_key))
                 {
                     // on key mouse release
                     IOHandle.OnEventReceived(null,
@@ -87,14 +87,14 @@ public class PianoRenderer
                 }
             }
 
-            if (IOHandle.PressedKeys.Contains(cur_key))
+            if (IOHandle.Keyboard.IsPressed(cur_key))
             {
                 var color = CoreSettings.KeyPressColorMatch ? ImGui.GetColorU32(ThemeManager.RightHandCol) : _whitePressed;
                 col = ScreenCanvas.NeedsRestrike(cur_key) ? _restrikeKey
                     : ScreenCanvas.IsWrongKey(cur_key) ? _wrongKey : color;
             }
 
-            var offset = IOHandle.PressedKeys.Contains(cur_key) ? 2 : 0;
+            var offset = IOHandle.Keyboard.IsPressed(cur_key) ? 2 : 0;
 
             draw_list.AddImageRounded(Drawings.C,
                 new Vector2(P.X + key * Width, P.Y) + new Vector2(offset, 0),
@@ -139,7 +139,7 @@ public class PianoRenderer
 
                 if (ImGui.IsMouseReleased(ImGuiMouseButton.Left) && !CoreSettings.KeyboardInput)
                 {
-                    if (IOHandle.PressedKeys.Contains(cur_key))
+                    if (IOHandle.Keyboard.IsPressed(cur_key))
                     {
                         IOHandle.OnEventReceived(null,
                             new Melanchall.DryWetMidi.Multimedia.MidiEventReceivedEventArgs(new NoteOffEvent((SevenBitNumber)cur_key, new SevenBitNumber(0))));
@@ -147,7 +147,7 @@ public class PianoRenderer
                     }
                 }
 
-                if (IOHandle.PressedKeys.Contains(cur_key))
+                if (IOHandle.Keyboard.IsPressed(cur_key))
                 {
                     var v3 = new Vector3(ThemeManager.RightHandCol.X, ThemeManager.RightHandCol.Y, ThemeManager.RightHandCol.Z);
                     var color = CoreSettings.KeyPressColorMatch ? ImGui.GetColorU32(new Vector4(v3, 1)) : _blackPressed;
@@ -155,8 +155,8 @@ public class PianoRenderer
                         : ScreenCanvas.IsWrongKey(cur_key) ? _wrongKey : color;
                 }
 
-                var offset = IOHandle.PressedKeys.Contains(cur_key) ? 1 : 0;
-                var blackImage = IOHandle.PressedKeys.Contains(cur_key) ? Drawings.CSharpWhite : Drawings.CSharp;
+                var offset = IOHandle.Keyboard.IsPressed(cur_key) ? 1 : 0;
+                var blackImage = IOHandle.Keyboard.IsPressed(cur_key) ? Drawings.CSharpWhite : Drawings.CSharp;
 
                 draw_list.AddImage(blackImage,
                     new Vector2(P.X + key * Width + Width * 3 / 4, P.Y),

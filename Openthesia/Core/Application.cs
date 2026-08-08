@@ -43,6 +43,10 @@ public class Application
 
     public void OnUpdate()
     {
+        /* Everything drawn below reads the keyboard, and midi input lands on another thread. Taking
+           the state once here keeps a single frame consistent with itself. */
+        IOHandle.CaptureKeyboard();
+
         foreach (ImGuiWindow window in GetWindows())
         {
             if (window.Active())
