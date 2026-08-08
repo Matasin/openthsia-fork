@@ -34,6 +34,7 @@ public class ScreenCanvas
     private static bool _comboFallSpeed;
     private static bool _comboPlaybackSpeed;
     private static bool _comboChannels;
+    private static bool _practicePanelOpen = true;
 
     private const float MinPlaybackSpeed = 0.25f;
     private const float MaxPlaybackSpeed = 2f;
@@ -855,6 +856,36 @@ public class ScreenCanvas
         }
     }
 
+    /// <summary>
+    /// The shortcuts are worth more than the screen space they take until they are learned, so the
+    /// line stays until it is dismissed and never comes back on its own.
+    /// </summary>
+    private static void DrawShortcutHints()
+    {
+        if (!CoreSettings.ShowShortcutHints)
+            return;
+
+        const string hints = "space  play    left right  seek    up down  speed    T  note names    G  glow    backspace  restart    esc  back";
+
+        using (AutoFont small = new(FontController.Font16_Icon12))
+        {
+            var size = ImGui.CalcTextSize(hints);
+            var position = new Vector2((ImGui.GetIO().DisplaySize.X - size.X) / 2,
+                CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(122)).Y);
+
+            ImGui.SetCursorScreenPos(position);
+            ImGui.TextDisabled(hints);
+
+            ImGui.SameLine();
+            ImGui.SetCursorScreenPos(position + new Vector2(size.X + ImGuiUtils.FixedSize(new Vector2(12)).X, 0));
+            if (ImGui.SmallButton($"{FontAwesome6.Xmark}##hide hints"))
+            {
+                CoreSettings.SetShowShortcutHints(false);
+            }
+            ImGui.SetItemTooltip("Hide these. Settings can bring them back.");
+        }
+    }
+
     private static void DrawProgressBar()
     {
         ImGui.SetNextItemWidth(ImGui.GetIO().DisplaySize.X);
@@ -893,6 +924,7 @@ public class ScreenCanvas
         ImGui.GetWindowDrawList().AddRectFilled(Vector2.Zero, new Vector2(pBarWidth, pBarHeight), ImGui.GetColorU32(new Vector4(v3, 0.2f)));
 
         DrawSectionMarks(pBarHeight);
+        DrawShortcutHints();
 
         ImGuiTheme.Style.Colors[(int)ImGuiCol.FrameBg] = oldFrameBg;
         ImGuiTheme.Style.Colors[(int)ImGuiCol.FrameBgHovered] = oldFrameBgHovered;
@@ -1055,6 +1087,16 @@ public class ScreenCanvas
             ImGui.EndGroup();
         }
 
+        // PRACTICE PANEL TOGGLE
+        ImGui.PushFont(FontController.Font16_Icon16);
+        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(340)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
+        if (ImGui.Button(_practicePanelOpen ? FontAwesome6.AngleRight : FontAwesome6.Sliders, ImGuiUtils.FixedSize(new Vector2(50))))
+        {
+            _practicePanelOpen = !_practicePanelOpen;
+        }
+        ImGui.PopFont();
+        ImGui.SetItemTooltip(_practicePanelOpen ? "Hide the practice panel" : "Show the practice panel");
+
         // MUTE BUTTON
         ImGui.PushFont(FontController.Font16_Icon16);
         ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(280)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
@@ -1092,50 +1134,86 @@ public class ScreenCanvas
         }
         ImGui.PopFont();
 
-        if (!IsLearningMode)
-        {
-            // FALLSPEED DROPDOWN LIST
-            ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(110)).Y));
-            if (ImGui.BeginCombo("##Fall speed", $"{FallSpeed}",
-                ImGuiComboFlags.WidthFitPreview | ImGuiComboFlags.HeightLarge))
-            {
-                _comboFallSpeed = true;
-                foreach (var speed in Enum.GetValues(typeof(FallSpeeds)))
-                {
-                    if (ImGui.Selectable(speed.ToString()))
-                    {
-                        SetFallSpeed((FallSpeeds)speed);
-                    }
-                }
-                ImGui.EndCombo();
-            }
-            else
-                _comboFallSpeed = false;
+        DrawPracticePanel();
+    }
 
-            // PLAYBACK SPEED DROPDOWN LIST
-            ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(155)).Y));
-            if (ImGui.BeginCombo("##Playback speed", $"{MidiPlayer.Playback.Speed}x",
-                ImGuiComboFlags.WidthFitPreview | ImGuiComboFlags.HeightLarge))
+    private static void DrawSpeedDropdowns()
+    {
+        ImGui.TextDisabled("fall speed");
+        ImGui.SetNextItemWidth(-1);
+        if (ImGui.BeginCombo("##Fall speed", $"{FallSpeed}", ImGuiComboFlags.HeightLarge))
+        {
+            _comboFallSpeed = true;
+            foreach (var speed in Enum.GetValues(typeof(FallSpeeds)))
             {
-                _comboPlaybackSpeed = true;
-                for (float i = 0.25f; i <= 4; i += 0.25f)
+                if (ImGui.Selectable(speed.ToString()))
                 {
-                    if (ImGui.Selectable($"{i}x"))
-                    {
-                        MidiPlayer.Playback.Speed = i;
-                    }
+                    SetFallSpeed((FallSpeeds)speed);
                 }
-                ImGui.EndCombo();
             }
-            else
-                _comboPlaybackSpeed = false;
+            ImGui.EndCombo();
         }
         else
+            _comboFallSpeed = false;
+
+        ImGui.TextDisabled("tempo");
+        ImGui.SetNextItemWidth(-1);
+        if (ImGui.BeginCombo("##Playback speed", $"{MidiPlayer.Playback.Speed}x", ImGuiComboFlags.HeightLarge))
         {
-            DrawLearningTempoSlider();
+            _comboPlaybackSpeed = true;
+            for (float i = 0.25f; i <= 4; i += 0.25f)
+            {
+                if (ImGui.Selectable($"{i}x"))
+                {
+                    MidiPlayer.Playback.Speed = i;
+                }
+            }
+            ImGui.EndCombo();
+        }
+        else
+            _comboPlaybackSpeed = false;
+    }
+
+    /// <summary>
+    /// Tempo, tracks, accuracy and hold were four loose controls stacked down the corner. Together
+    /// they are one thing, how this run is set up, so they live in one panel that folds away.
+    /// </summary>
+    private static void DrawPracticePanel()
+    {
+        if (!_practicePanelOpen)
+            return;
+
+        float width = ImGuiUtils.FixedSize(new Vector2(210)).X;
+        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - width - ImGuiUtils.FixedSize(new Vector2(20)).X,
+            CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(110)).Y));
+
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, ThemeManager.MainBgCol * 0.92f);
+        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 8f);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, ImGuiUtils.FixedSize(new Vector2(10)));
+
+        if (ImGui.BeginChild("Practice panel", new Vector2(width, 0),
+            ImGuiChildFlags.AlwaysUseWindowPadding | ImGuiChildFlags.Border | ImGuiChildFlags.AutoResizeY))
+        {
+            if (IsLearningMode)
+            {
+                DrawLearningTempoSlider();
+            }
+            else
+            {
+                DrawSpeedDropdowns();
+            }
+
+            DrawChannelsDropdown();
+
+            if (IsLearningMode)
+            {
+                DrawAccuracy();
+            }
         }
 
-        DrawChannelsDropdown();
+        ImGui.EndChild();
+        ImGui.PopStyleVar(2);
+        ImGui.PopStyleColor();
     }
 
     /// <summary>
@@ -1144,11 +1222,9 @@ public class ScreenCanvas
     /// </summary>
     private static void DrawLearningTempoSlider()
     {
-        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X,
-            CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(110)).Y));
-
+        ImGui.TextDisabled("tempo");
         float speed = (float)MidiPlayer.Playback.Speed;
-        ImGui.SetNextItemWidth(ImGuiUtils.FixedSize(new Vector2(180)).X);
+        ImGui.SetNextItemWidth(-1);
         if (ImGui.SliderFloat("##Learning tempo", ref speed, MinPlaybackSpeed, MaxPlaybackSpeed, "%.2fx",
                 ImGuiSliderFlags.AlwaysClamp))
         {
@@ -1156,17 +1232,14 @@ public class ScreenCanvas
         }
         Drawings.Tooltip("Tempo of the piece while practising");
 
-        DrawAccuracy();
         DrawHoldStrictness();
     }
 
     /// <summary>How much of a note has to be held before practice mode moves on.</summary>
     private static void DrawHoldStrictness()
     {
-        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X,
-            CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(245)).Y));
-
-        ImGui.SetNextItemWidth(ImGuiUtils.FixedSize(new Vector2(180)).X);
+        ImGui.TextDisabled("hold");
+        ImGui.SetNextItemWidth(-1);
         ImGui.SliderInt("##Hold notes", ref CoreSettings.HoldStrictness, 0, 100, "hold %d%%",
             ImGuiSliderFlags.AlwaysClamp);
         Drawings.Tooltip("How much of a note's written length has to be held before the piece moves on. " +
@@ -1206,9 +1279,7 @@ public class ScreenCanvas
 
     private static void DrawAccuracy()
     {
-        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X,
-            CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(200)).Y));
-
+        ImGui.TextDisabled("accuracy");
         int total = PracticeStats.TotalNotes;
         float accuracy = PracticeStats.Accuracy;
         var barColor = accuracy >= 0.95f ? ThemeManager.RightHandCol
@@ -1216,7 +1287,7 @@ public class ScreenCanvas
             : ThemeManager.LeftHandCol;
 
         ImGui.PushStyleColor(ImGuiCol.PlotHistogram, barColor);
-        ImGui.ProgressBar(total == 0 ? 0f : accuracy, ImGuiUtils.FixedSize(new Vector2(180, 22)),
+        ImGui.ProgressBar(total == 0 ? 0f : accuracy, new Vector2(-1, ImGuiUtils.FixedSize(new Vector2(22)).Y),
             total == 0 ? "no notes yet" : $"{accuracy * 100:0}%  ·  {PracticeStats.WrongNotes} wrong");
         ImGui.PopStyleColor();
         Drawings.Tooltip("Notes struck when Openthesia asked for them, against notes struck when it did not.\n" +
@@ -1225,8 +1296,6 @@ public class ScreenCanvas
         var best = ScoreBook.Best(MidiFileData.FileName);
         if (best != null)
         {
-            ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X,
-                CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(225)).Y));
             ImGui.TextDisabled($"best {best.BestAccuracy * 100:0}%  ·  {best.Attempts} tries");
         }
     }
@@ -1240,9 +1309,8 @@ public class ScreenCanvas
         if (!MidiChannels.HasMultipleChannels)
             return;
 
-        float offsetY = IsLearningMode ? 155 : 200;
-        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X,
-            CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(offsetY)).Y));
+        ImGui.TextDisabled("tracks");
+        ImGui.SetNextItemWidth(-1);
 
         int total = MidiChannels.Channels.Count;
         int audible = total - MidiChannels.MutedCount;
