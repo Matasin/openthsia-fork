@@ -18,9 +18,11 @@
     <PackageReference Include="Veldrid.ImageSharp" Version="4.9.0" />
     <PackageReference Include="Veldrid.StartupUtilities" Version="4.9.0" />
   </ItemGroup>
+  <!--
+    A project reference, not a HintPath into bin: pointing at a built dll means the check silently
+    measures whatever was compiled last, which is not necessarily the code being checked.
+  -->
   <ItemGroup>
-    <Reference Include="Openthesia">
-      <HintPath>../../Openthesia/bin/Release/net10.0/osx-arm64/Openthesia.dll</HintPath>
-    </Reference>
+    <ProjectReference Include="../../Openthesia/Openthesia.csproj" />
   </ItemGroup>
 </Project>

@@ -87,6 +87,9 @@ public sealed class PracticeSession
 
     public bool IsFinished => _cursor >= _chords.Length;
 
+    /// <summary>Chords played and chords in the piece, for checking a run against the file.</summary>
+    public (int Played, int Total) Progress => (_cursor, _chords.Length);
+
     public static PracticeSession Build(IEnumerable<PracticeNote> notes)
     {
         var ordered = notes.OrderBy(note => note.StartSeconds).ToList();

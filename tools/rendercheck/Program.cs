@@ -201,10 +201,21 @@ if (midiPath != null)
     float endOfPiece = expectedPositions.Last() + 20f;
     int framesStopped = 0;
     bool keysDown = false;
+    bool traceWasRunning = false;
 
     for (int frame = 0; frame < 20000 && MidiPlayer.Timer <= endOfPiece; frame++)
     {
         Frame();
+
+        // RC_TRACE=1 logs every time the piece stops and starts, which is what a wait looks like.
+        if (Environment.GetEnvironmentVariable("RC_TRACE") == "1" && MidiPlayer.IsTimerRunning != traceWasRunning)
+        {
+            var traced = PracticePlan.Current(MidiPlayer.CurrentSeconds);
+            Console.WriteLine($"  frame {frame}: {(MidiPlayer.IsTimerRunning ? "run " : "stop")}" +
+                $" at {MidiPlayer.CurrentSeconds:F3}s chord={traced.Progress.Played}/{traced.Progress.Total}" +
+                $" awaited=[{string.Join(",", traced.KeysAwaited)}]");
+            traceWasRunning = MidiPlayer.IsTimerRunning;
+        }
 
         if (MidiPlayer.IsTimerRunning)
         {
@@ -247,6 +258,8 @@ if (midiPath != null)
         .ToList();
     Console.WriteLine($"Learning mode: stopped on {stops} of {expectedStops} note positions " +
         $"({100.0 * stops / expectedStops:F1}%)");
+    Console.WriteLine($"  expected positions: {string.Join(", ", expectedPositions)}");
+    Console.WriteLine($"  stopped at:         {string.Join(", ", seenPositions.Select(p => p.ToString("F1")))}");
     Console.WriteLine($"  missed positions: {(missed.Count == 0 ? "none" : string.Join(", ", missed))}");
 }
 
