@@ -1152,6 +1152,20 @@ public class ScreenCanvas
         Drawings.Tooltip("Tempo of the piece while practising");
 
         DrawAccuracy();
+        DrawHoldStrictness();
+    }
+
+    /// <summary>How much of a note has to be held before practice mode moves on.</summary>
+    private static void DrawHoldStrictness()
+    {
+        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X,
+            CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(245)).Y));
+
+        ImGui.SetNextItemWidth(ImGuiUtils.FixedSize(new Vector2(180)).X);
+        ImGui.SliderInt("##Hold notes", ref CoreSettings.HoldStrictness, 0, 100, "hold %d%%",
+            ImGuiSliderFlags.AlwaysClamp);
+        Drawings.Tooltip("How much of a note's written length has to be held before the piece moves on. " +
+            "0% lets a tap through, 100% holds you to the whole note.");
     }
 
     /// <summary>How the run is going: notes struck when asked, against notes struck when not.</summary>
