@@ -143,12 +143,14 @@ public static class ProgramData
                 CoreSettings.SetUiScale(storedSettings.UiScale);
                 CoreSettings.SetShowShortcutHints(storedSettings.ShowShortcutHints);
                 CoreSettings.SetMutedOutput(storedSettings.MutedOutput);
+                CoreSettings.SetMetronome(storedSettings.Metronome);
+                CoreSettings.SetCountIn(storedSettings.CountIn);
+                CoreSettings.SetDailyPracticeMinutes(storedSettings.DailyPracticeMinutes);
                 CoreSettings.SetNoteRoundness(storedSettings.NoteRoundness);
                 ThemeManager.SetTheme(storedSettings.Theme);
                 ThemeManager.MainBgCol = storedSettings.MainBg;
                 ThemeManager.RightHandCol = storedSettings.R_HandColor;
                 ThemeManager.LeftHandCol = storedSettings.L_HandColor;
-                ScreenCanvasControls.SetLockTopBar(storedSettings.LockTopBar);
                 ScreenCanvasControls.SetUpDirection(storedSettings.UpDirection);
                 ScreenCanvasControls.SetTextNotes(storedSettings.ShowTextNotes);
                 ScreenCanvasControls.SetTextType(storedSettings.TextType);
@@ -222,12 +224,14 @@ public static class ProgramData
             UiScale = CoreSettings.UiScale,
             ShowShortcutHints = CoreSettings.ShowShortcutHints,
             MutedOutput = CoreSettings.MutedOutput,
+            Metronome = CoreSettings.Metronome,
+            CountIn = CoreSettings.CountIn,
+            DailyPracticeMinutes = CoreSettings.DailyPracticeMinutes,
             RecentMidiFiles = RecentFilesManager.RecentFiles.ToList(),
             Theme = ThemeManager.Theme,
             MainBg = ThemeManager.MainBgCol,
             R_HandColor = ThemeManager.RightHandCol,
             L_HandColor = ThemeManager.LeftHandCol,
-            LockTopBar = ScreenCanvasControls.LockTopBar,
             UpDirection = ScreenCanvasControls.UpDirection,
             ShowTextNotes = ScreenCanvasControls.ShowTextNotes,
             TextType = ScreenCanvasControls.TextType,

@@ -28,6 +28,9 @@ public class SettingsData
     public float UiScale = 1f;
     public bool ShowShortcutHints;
     public bool MutedOutput;
+    public bool Metronome;
+    public bool CountIn;
+    public int DailyPracticeMinutes = 20;
     public List<string> RecentMidiFiles = new();
 
     public Themes Theme;
@@ -35,7 +38,6 @@ public class SettingsData
     public Vector4 R_HandColor;
     public Vector4 L_HandColor;
 
-    public bool LockTopBar;
     public bool UpDirection;
     public bool ShowTextNotes;
     public TextTypes TextType;

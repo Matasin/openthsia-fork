@@ -22,6 +22,17 @@ public static class PracticeLoop
         IsActive = true;
     }
 
+    /// <summary>
+    /// Repeats an arbitrary stretch. Sections are where a piece changes character, which is rarely
+    /// where it gets hard: a drill is four bars, and those four bars sit in the middle of a section.
+    /// </summary>
+    public static void LoopSpan(double start, double end)
+    {
+        StartSeconds = Math.Max(0, start);
+        EndSeconds = Math.Max(StartSeconds, end);
+        IsActive = true;
+    }
+
     /// <summary>Where the section containing a point starts and ends.</summary>
     public static (double Start, double End) SectionAt(double seconds, double duration)
     {

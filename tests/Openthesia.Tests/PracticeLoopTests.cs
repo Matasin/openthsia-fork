@@ -3,6 +3,7 @@ using Xunit;
 
 namespace Openthesia.Tests;
 
+[Collection(MidiFileDataCollection.Name)]
 public class PracticeLoopTests
 {
     private const double Duration = 100;

@@ -5,7 +5,7 @@ namespace Openthesia.Core.Platform;
 /// </summary>
 public static class UserFolders
 {
-    private static string Home => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    public static string Home => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
     public static string Documents =>
         OperatingSystem.IsWindows()

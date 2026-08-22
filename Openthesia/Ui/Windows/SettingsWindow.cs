@@ -26,6 +26,26 @@ namespace Openthesia.Ui.Windows;
 
 public class SettingsWindow : ImGuiWindow
 {
+    private static readonly (string Icon, string Name)[] _sections =
+    [
+        (FontAwesome6.Keyboard, "Devices"),
+        (FontAwesome6.Folder, "Library"),
+        (FontAwesome6.VolumeHigh, "Sound"),
+        (FontAwesome6.Gamepad, "Practice"),
+        (FontAwesome6.Paintbrush, "Look"),
+    ];
+
+    private static readonly string[] _blurbs =
+    [
+        "Which keyboard Openthesia listens to, and where it sends what it plays.",
+        "The folders scanned for pieces, and how long a run has to be to count.",
+        "What the app plays through, and how far behind the keys it is.",
+        "How strict a run is, and what happens before it starts.",
+        "Everything here changes the preview straight away.",
+    ];
+
+    private int _section;
+
     public SettingsWindow()
     {
         _id = Enums.Windows.Settings.ToString();
@@ -34,79 +54,117 @@ public class SettingsWindow : ImGuiWindow
 
     protected override void OnImGui()
     {
-        ImGui.BeginChild("Settings", ImGui.GetContentRegionAvail(), ImGuiChildFlags.None, ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoScrollbar);
-        ImGui.PushFont(FontController.GetFontOfSize(22));
+        ImGui.GetWindowDrawList().AddRectFilled(Vector2.Zero, _io.DisplaySize, Palette.U32(Palette.Canvas));
 
-        if (AnimatedBackground)
-        {
-            Drawings.RenderMatrixBackground();
-        }
+        AppRail.Draw(Enums.Windows.Settings);
 
-        ImGui.PushFont(FontController.Font16_Icon16);
-        ImGui.SetCursorScreenPos(new(22, 50));
-        if (ImGui.Button(FontAwesome6.ArrowLeftLong, ImGuiUtils.FixedSize(new Vector2(100, 50)))
-            || ImGui.IsKeyPressed(ImGuiKey.Escape, false))
+        if (ImGui.IsKeyPressed(ImGuiKey.Escape, false) && !ImGui.IsAnyItemActive())
         {
             WindowsManager.SetWindow(Enums.Windows.Home);
+            return;
         }
-        ImGui.PopFont();
 
-        ImGui.PushFont(FontController.Title);
-        var textPos = new Vector2(ImGui.GetIO().DisplaySize.X / 2 - ImGui.CalcTextSize("SETTINGS").X / 2, ImGui.GetIO().DisplaySize.Y / 20);
-        ImGui.SetCursorPos(textPos);
-        ImGui.Text("SETTINGS");
-        ImGui.PopFont();
+        float sidebar = ImGuiUtils.Scaled(280);
+        DrawSectionList(new Vector2(AppRail.Scaled, 0), sidebar);
 
-        ImGuiTheme.Style.FramePadding = ImGuiUtils.FixedSize(new Vector2(15));
-        ImGuiTheme.PushButton(ImGuiTheme.HtmlToVec4("#0284C7"), ImGuiTheme.HtmlToVec4("#0284C7"), ImGuiTheme.HtmlToVec4("#0284C7"));
-        ImGuiTheme.Style.WindowPadding = new(10);
+        float left = AppRail.Scaled + sidebar;
+        DrawPage(new Vector2(left, 0), _io.DisplaySize.X - left);
+    }
 
-        ImGui.SetNextWindowPos(ImGui.GetIO().DisplaySize / 2 - new Vector2(ImGui.GetIO().DisplaySize.X / 1.5f, ImGui.GetIO().DisplaySize.Y / 1.4f) / 2);
-        ImGui.BeginChild("Settings controls", new(ImGui.GetIO().DisplaySize.X / 1.5f, ImGui.GetIO().DisplaySize.Y / 1.2f), ImGuiChildFlags.AlwaysUseWindowPadding);
+    /// <summary>
+    /// Tabs put five words in a row across the top and made the page under them feel like a dialog.
+    /// A column reads as what it is: five places to be, one of them where you are.
+    /// </summary>
+    private void DrawSectionList(Vector2 origin, float width)
+    {
+        ImGui.GetWindowDrawList().AddLine(new Vector2(origin.X + width, 0),
+            new Vector2(origin.X + width, _io.DisplaySize.Y), Palette.U32(Palette.Hairline));
 
+        var padding = new Vector2(ImGuiUtils.Scaled(24), ImGuiUtils.Scaled(44));
 
-        /* One list of nine sections meant scrolling past everything to reach anything. Tabs put the
-           four or five controls that belong together on one screen. */
-        if (ImGui.BeginTabBar("Settings tabs"))
+        using (AutoFont title = new(FontController.GetFontOfSize(25)))
         {
-            if (ImGui.BeginTabItem("Devices"))
-            {
-                DrawDeviceSettings();
-                ImGui.EndTabItem();
-            }
-
-            if (ImGui.BeginTabItem("Library"))
-            {
-                DrawLibrarySettings();
-                ImGui.EndTabItem();
-            }
-
-            if (ImGui.BeginTabItem("Sound"))
-            {
-                DrawSoundSettings();
-                ImGui.EndTabItem();
-            }
-
-            if (ImGui.BeginTabItem("Practice"))
-            {
-                DrawPracticeSettings();
-                ImGui.EndTabItem();
-            }
-
-            if (ImGui.BeginTabItem("Look"))
-            {
-                DrawLookSettings();
-                ImGui.EndTabItem();
-            }
-
-            ImGui.EndTabBar();
+            Cards.Text(origin + padding, "Settings", Palette.Text);
         }
 
-        ImGui.EndChild();
-        ImGui.EndChild();
+        float y = origin.Y + padding.Y + ImGuiUtils.Scaled(52);
+        float rowWidth = width - padding.X * 2;
 
+        using AutoFont body = new(FontController.GetFontOfSize(17));
+
+        for (int index = 0; index < _sections.Length; index++)
+        {
+            var (icon, name) = _sections[index];
+            var at = new Vector2(origin.X + padding.X, y);
+            var size = new Vector2(rowWidth, ImGuiUtils.Scaled(46));
+            bool selected = _section == index;
+
+            if (selected)
+            {
+                ImGui.GetWindowDrawList().AddRectFilled(at, at + size, Palette.U32(Palette.Hairline),
+                    ImGuiUtils.Scaled(10));
+            }
+
+            ImGui.SetCursorScreenPos(at);
+            if (ImGui.InvisibleButton($"##settings{name}", size))
+            {
+                _section = index;
+            }
+
+            float textY = at.Y + (size.Y - ImGui.GetTextLineHeight()) / 2;
+
+            using (AutoFont icons = new(FontController.Font16_Icon12))
+            {
+                Cards.Text(new Vector2(at.X + ImGuiUtils.Scaled(15), textY + ImGuiUtils.Scaled(2)), icon,
+                    selected ? Palette.Text : Palette.Secondary);
+            }
+
+            Cards.Text(new Vector2(at.X + ImGuiUtils.Scaled(46), textY), name,
+                selected ? Palette.Text : Palette.Secondary);
+
+            y += size.Y + ImGuiUtils.Scaled(6);
+        }
+    }
+
+    private void DrawPage(Vector2 origin, float width)
+    {
+        var padding = new Vector2(ImGuiUtils.Scaled(48), ImGuiUtils.Scaled(44));
+        var (_, name) = _sections[_section];
+
+        using (AutoFont title = new(FontController.GetFontOfSize(30)))
+        {
+            Cards.Text(origin + padding, name, Palette.Text);
+        }
+
+        using (AutoFont body = new(FontController.GetFontOfSize(17)))
+        {
+            Cards.Text(origin + padding + new Vector2(0, ImGuiUtils.Scaled(42)), _blurbs[_section],
+                Palette.Tertiary);
+        }
+
+        ImGui.SetCursorScreenPos(origin + padding + new Vector2(0, ImGuiUtils.Scaled(84)));
+
+        ImGui.PushFont(FontController.GetFontOfSize(17));
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, ImGuiUtils.FixedSize(new Vector2(12, 9)));
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, ImGuiUtils.FixedSize(new Vector2(10, 12)));
+
+        if (ImGui.BeginChild("Settings page",
+            new Vector2(width - padding.X * 2, _io.DisplaySize.Y - padding.Y - ImGuiUtils.Scaled(84) - ImGuiUtils.Scaled(30))))
+        {
+            switch (_section)
+            {
+                case 0: DrawDeviceSettings(); break;
+                case 1: DrawLibrarySettings(); break;
+                case 2: DrawSoundSettings(); break;
+                case 3: DrawPracticeSettings(); break;
+                default: DrawLookSettings(); break;
+            }
+
+            ImGui.EndChild();
+        }
+
+        ImGui.PopStyleVar(2);
         ImGui.PopFont();
-        ImGuiTheme.PushTheme();
     }
 
     private void DrawDeviceSettings()
@@ -188,14 +246,8 @@ public class SettingsWindow : ImGuiWindow
 
             ImGui.Text(path);
 
-            int nMidis = 0;
-            foreach (var midiFile in SafeDirectory.GetFiles(path))
-            {
-                if (Path.GetExtension(midiFile) == ".mid")
-                {
-                    nMidis++;
-                }
-            }
+            // Counted the way the library counts, subfolders included, or the two disagree.
+            int nMidis = SafeDirectory.GetFilesRecursive(path, "*.mid").Count;
             ImGui.TableSetColumnIndex(1);
             ImGui.Text(nMidis.ToString());
             ImGui.TableSetColumnIndex(2);
@@ -690,6 +742,26 @@ public class SettingsWindow : ImGuiWindow
         Drawings.Tooltip("Silences the app so you hear only your own instrument.");
 
         ImGui.Dummy(new(50));
+
+        /* Metronome, count-in and the daily goal were only reachable from the panel over a piece, so
+           there was no way to set them up before opening one. */
+        ImGui.Text($"EVERY RUN {FontAwesome6.Stopwatch}");
+        ImGui.Spacing();
+
+        ImGui.Checkbox("Metronome", ref CoreSettings.Metronome);
+        Drawings.Tooltip("Clicks on the beat. A piece that waits for you keeps no tempo of its own.");
+
+        ImGui.Checkbox("Count a bar in", ref CoreSettings.CountIn);
+        Drawings.Tooltip("Counts a bar before a run or a repeat starts, so the first note is not late.");
+
+        int goal = DailyPracticeMinutes;
+        if (ImGui.SliderInt("Daily goal", ref goal, 5, 180, "%d min", ImGuiSliderFlags.AlwaysClamp))
+        {
+            SetDailyPracticeMinutes(goal);
+        }
+        Drawings.Tooltip("The figure the home screen measures today's practice against.");
+
+        ImGui.Dummy(new(50));
     }
 
     /// <summary>
@@ -700,20 +772,28 @@ public class SettingsWindow : ImGuiWindow
     {
         var drawList = ImGui.GetWindowDrawList();
         var origin = ImGui.GetCursorScreenPos();
-        var blockSize = ImGuiUtils.FixedSize(new Vector2(46, 96));
+
+        float gap = ImGuiUtils.Scaled(14);
+        float keyWidth = ImGuiUtils.Scaled(36);
+        float blockHeight = ImGuiUtils.Scaled(84);
+        float keyHeight = ImGuiUtils.Scaled(66);
         float labelHeight = ImGui.GetTextLineHeight();
-        float gap = ImGuiUtils.FixedSize(new Vector2(14)).X;
+        float tileHeight = gap * 2 + blockHeight + labelHeight + keyHeight;
 
-        drawList.AddRectFilled(origin,
-            origin + new Vector2(ImGui.GetContentRegionAvail().X, blockSize.Y + labelHeight + gap * 2.5f),
-            ImGui.GetColorU32(ThemeManager.MainBgCol), 8);
+        Cards.Inset(origin, new Vector2(ImGui.GetContentRegionAvail().X, tileHeight));
 
-        var hands = new[] { (ThemeManager.LeftHandCol, "left"), (ThemeManager.RightHandCol, "right") };
-        for (int i = 0; i < hands.Length; i++)
+        const int WhiteKeys = 8;
+        const int LeftKey = 0;
+        const int RightKey = 4;
+
+        var keys = new Vector2(origin.X + gap, origin.Y + gap + blockHeight + labelHeight);
+        DrawPreviewKeys(drawList, keys, WhiteKeys, keyWidth, keyHeight, LeftKey);
+
+        var hands = new[] { (ThemeManager.LeftHandCol, LeftKey, "left"), (ThemeManager.RightHandCol, RightKey, "right") };
+        foreach (var (color, key, label) in hands)
         {
-            var (color, label) = hands[i];
-            var min = origin + new Vector2(gap + i * (blockSize.X + gap), gap);
-            var max = min + blockSize;
+            var min = new Vector2(keys.X + key * keyWidth + ImGuiUtils.Scaled(2), origin.Y + gap);
+            var max = min + new Vector2(keyWidth - ImGuiUtils.Scaled(4), blockHeight);
 
             if (NeonFx)
             {
@@ -728,28 +808,60 @@ public class SettingsWindow : ImGuiWindow
             var fill = color;
             if (UseVelocityAsNoteOpacity)
             {
-                fill.W = i == 0 ? 0.45f : 1f;
+                fill.W = key == LeftKey ? 0.45f : 1f;
             }
 
             drawList.AddRectFilled(min, max, ImGui.GetColorU32(fill), NoteRoundness);
 
             if (ScreenCanvasControls.ShowTextNotes)
             {
-                var text = ScreenCanvasControls.TextType == TextTypes.Velocity ? (i == 0 ? "58" : "104")
-                    : ScreenCanvasControls.TextType == TextTypes.Octave ? (i == 0 ? "3" : "5")
-                    : (i == 0 ? "C" : "G#");
-                var textSize = ImGui.CalcTextSize(text);
-                var at = (min + max) / 2 - textSize / 2;
+                var text = ScreenCanvasControls.TextType == TextTypes.Velocity ? (key == LeftKey ? "58" : "104")
+                    : ScreenCanvasControls.TextType == TextTypes.Octave ? (key == LeftKey ? "3" : "5")
+                    : (key == LeftKey ? "C" : "G#");
+                var at = (min + max) / 2 - ImGui.CalcTextSize(text) / 2;
                 drawList.AddText(at + new Vector2(1), ImGui.GetColorU32(new Vector4(0, 0, 0, 1)), text);
                 drawList.AddText(at, ImGui.GetColorU32(Vector4.One), text);
             }
 
             // under the block, not beside it: beside puts the left label behind the right block
-            drawList.AddText(new Vector2(min.X + blockSize.X / 2 - ImGui.CalcTextSize(label).X / 2, max.Y + gap / 3),
+            drawList.AddText(new Vector2(min.X + (max.X - min.X) / 2 - ImGui.CalcTextSize(label).X / 2, max.Y),
                 ImGui.GetColorU32(ImGuiCol.TextDisabled), label);
         }
 
-        ImGui.Dummy(new Vector2(0, blockSize.Y + labelHeight + gap * 2.5f));
+        ImGui.Dummy(new Vector2(0, tileHeight));
+    }
+
+    /// <summary>
+    /// The same keys the canvas draws, one held down, so coloured keypresses can be judged here
+    /// rather than by loading a piece to find out.
+    /// </summary>
+    private static void DrawPreviewKeys(
+        ImDrawListPtr drawList, Vector2 origin, int whiteKeys, float keyWidth, float keyHeight, int pressedKey)
+    {
+        for (int key = 0; key < whiteKeys; key++)
+        {
+            uint tint = key != pressedKey
+                ? ImGui.GetColorU32(Vector4.One)
+                : KeyPressColorMatch
+                    ? ImGui.GetColorU32(ThemeManager.LeftHandCol)
+                    : ImGui.GetColorU32(ImGuiTheme.HtmlToVec4("#888888"));
+
+            drawList.AddImageRounded(Drawings.C,
+                new Vector2(origin.X + key * keyWidth, origin.Y),
+                new Vector2(origin.X + key * keyWidth + keyWidth, origin.Y + keyHeight),
+                Vector2.Zero, Vector2.One, tint, 4, ImDrawFlags.RoundCornersBottom);
+        }
+
+        for (int key = 0; key < whiteKeys; key++)
+        {
+            if (!KeysUtils.HasBlack(key))
+                continue;
+
+            drawList.AddImage(Drawings.CSharp,
+                new Vector2(origin.X + key * keyWidth + keyWidth * 3 / 4, origin.Y),
+                new Vector2(origin.X + key * keyWidth + keyWidth * 5 / 4 + 1, origin.Y + keyHeight / 1.5f),
+                Vector2.Zero, Vector2.One, ImGui.GetColorU32(Vector4.One));
+        }
     }
 
     private void DrawLookSettings()

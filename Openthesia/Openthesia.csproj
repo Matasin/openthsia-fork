@@ -35,6 +35,8 @@
     <None Remove="Core\Resources\csharp.png" />
     <None Remove="Core\Resources\Font\Inter.ttf" />
     <None Remove="Core\Resources\Font\Roboto-Regular.ttf" />
+    <None Remove="Core\Resources\Font\SpaceGrotesk-Medium.ttf" />
+    <None Remove="Core\Resources\Font\JetBrainsMono-Regular.ttf" />
     <None Remove="Core\Resources\imgui-frag.hlsl.bytes" />
     <None Remove="Core\Resources\imgui-vertex.hlsl.bytes" />
     <None Remove="Core\Resources\Keys\wsharp.png" />
@@ -52,6 +54,8 @@
     <EmbeddedResource Include="Core\Resources\Keys\black.png" />
     <EmbeddedResource Include="Core\Resources\Font\Inter.ttf" />
     <EmbeddedResource Include="Core\Resources\Font\Roboto-Regular.ttf" />
+    <EmbeddedResource Include="Core\Resources\Font\SpaceGrotesk-Medium.ttf" />
+    <EmbeddedResource Include="Core\Resources\Font\JetBrainsMono-Regular.ttf" />
     <EmbeddedResource Include="Core\Resources\imgui-frag.hlsl.bytes" />
     <EmbeddedResource Include="Core\Resources\imgui-vertex.hlsl.bytes" />
     <EmbeddedResource Include="Core\Resources\Keys\wsharp.png" />

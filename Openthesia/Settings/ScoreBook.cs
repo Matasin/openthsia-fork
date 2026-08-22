@@ -1,5 +1,6 @@
 using Newtonsoft.Json;
 using Openthesia.Core;
+using Openthesia.Core.Midi;
 using Openthesia.Core.Platform;
 
 namespace Openthesia.Settings;
@@ -9,6 +10,9 @@ public sealed class SongScore
     public float BestAccuracy;
     public int Attempts;
     public int FewestWrongNotes = int.MaxValue;
+
+    /// <summary>Every attempt worth counting, oldest first.</summary>
+    public List<RunRecord> Runs = [];
 }
 
 /// <summary>
@@ -23,6 +27,12 @@ public static class ScoreBook
     /// <summary>A handful of notes is a false start, not an attempt.</summary>
     private const int MinimumNotesForAttempt = 8;
 
+    /// <summary>
+    /// Runs kept per piece. Months of daily practice fit, and the whole file is read at startup, so
+    /// it cannot be left to grow without an end.
+    /// </summary>
+    private const int MaxRunsPerSong = 250;
+
     private static readonly Dictionary<string, SongScore> _scores = new(StringComparer.OrdinalIgnoreCase);
 
     private static string ScoresPath =>
@@ -30,6 +40,12 @@ public static class ScoreBook
 
     public static SongScore? Best(string filePath) =>
         string.IsNullOrEmpty(filePath) ? null : _scores.GetValueOrDefault(filePath);
+
+    /// <summary>Every recorded attempt at a piece, oldest first.</summary>
+    public static IReadOnlyList<RunRecord> RunsFor(string filePath) => Best(filePath)?.Runs ?? [];
+
+    /// <summary>Every piece with a record, keyed by its full path.</summary>
+    public static IReadOnlyDictionary<string, SongScore> All => _scores;
 
     public static void Load()
     {
@@ -59,13 +75,15 @@ public static class ScoreBook
         }
     }
 
-    /// <summary>Records the run that just ended, keeping only the best figures.</summary>
-    public static void RecordRun(string filePath, int correctNotes, int wrongNotes)
+    /// <summary>
+    /// Records the run that just ended: the best figures, and the run itself. False when the run was
+    /// too short to count, which is also when there is nothing worth showing the player.
+    /// </summary>
+    public static bool RecordRun(string filePath, RunRecord run)
     {
-        int total = correctNotes + wrongNotes;
-        if (string.IsNullOrEmpty(filePath) || total < MinimumNotesForAttempt)
+        if (string.IsNullOrEmpty(filePath) || run.TotalNotes < MinimumNotesForAttempt)
         {
-            return;
+            return false;
         }
 
         if (!_scores.TryGetValue(filePath, out var score))
@@ -74,10 +92,17 @@ public static class ScoreBook
         }
 
         score.Attempts++;
-        score.BestAccuracy = Math.Max(score.BestAccuracy, correctNotes / (float)total);
-        score.FewestWrongNotes = Math.Min(score.FewestWrongNotes, wrongNotes);
+        score.BestAccuracy = Math.Max(score.BestAccuracy, run.Accuracy);
+        score.FewestWrongNotes = Math.Min(score.FewestWrongNotes, run.Wrong);
+
+        score.Runs.Add(run);
+        if (score.Runs.Count > MaxRunsPerSong)
+        {
+            score.Runs.RemoveRange(0, score.Runs.Count - MaxRunsPerSong);
+        }
 
         Save();
+        return true;
     }
 
     public static void Forget(string filePath)

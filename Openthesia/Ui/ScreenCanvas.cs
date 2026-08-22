@@ -9,6 +9,7 @@ using Openthesia.Core.SoundFonts;
 using Openthesia.Enums;
 using Openthesia.Settings;
 using Openthesia.Ui.Helpers;
+using Openthesia.Ui.Windows;
 using System.Numerics;
 using Veldrid;
 #if OT_WINDOWS
@@ -28,30 +29,14 @@ public class ScreenCanvas
 {
     public static Vector2 CanvasPos { get; private set; }
 
-    // controls state to handle top bar hiding
-    private static bool _leftHandColorPicker;
-    private static bool _rightHandColorPicker;
-    private static bool _comboFallSpeed;
-    private static bool _comboPlaybackSpeed;
-    private static bool _comboChannels;
+    /// <summary>The falling-note area, which the read-outs float inside without covering a note.</summary>
+    public static Vector2 CanvasSize { get; private set; }
+
     private static bool _practicePanelOpen = true;
 
     private const float MinPlaybackSpeed = 0.25f;
     private const float MaxPlaybackSpeed = 2f;
     private const float PlaybackSpeedStep = 0.05f;
-    private static bool _comboSoundFont;
-#if OT_WINDOWS
-    private static bool _comboPlugins;
-#endif
-
-    /// <summary>An open dropdown keeps the top bar on screen, wherever the pointer has gone.</summary>
-    private static bool IsAnyDropdownOpen =>
-        _comboFallSpeed || _comboPlaybackSpeed || _comboChannels || _leftHandColorPicker
-        || _rightHandColorPicker || _comboSoundFont
-#if OT_WINDOWS
-        || _comboPlugins
-#endif
-        ;
 
     private static Vector2 _rectStart;
     private static Vector2 _rectEnd;
@@ -77,6 +62,26 @@ public class ScreenCanvas
                 drawList.AddLine(CanvasPos + new Vector2(key * PianoRenderer.Width, 0),
                     new(PianoRenderer.P.X + key * PianoRenderer.Width, PianoRenderer.P.Y), ImGui.GetColorU32(new Vector4(Vector3.One, 0.06f)));
             }
+        }
+    }
+
+    /// <summary>
+    /// Which octave a column of the canvas belongs to. The keyboard says it at the bottom; a note
+    /// falling from the top has half a screen to travel before it gets there.
+    /// </summary>
+    private static void DrawOctaveLabels()
+    {
+        using AutoFont mono = new(FontController.LabelSmall);
+
+        var drawList = ImGui.GetWindowDrawList();
+        uint color = ImGui.GetColorU32(new Vector4(1, 1, 1, 0.42f));
+        int octave = 1;
+
+        for (int key = 1; key < 52; key += 7)
+        {
+            drawList.AddText(new Vector2(CanvasPos.X + key * PianoRenderer.Width + ImGuiUtils.Scaled(4),
+                CanvasPos.Y + ImGuiUtils.Scaled(10)), color, $"C{octave}");
+            octave++;
         }
     }
 
@@ -120,6 +125,13 @@ public class ScreenCanvas
     {
         double now = MidiPlayer.CurrentSeconds;
 
+        // Waiting for a key is practice, so the run is timed by what the player asked for, not by the
+        // playback clock, which practice mode stops at every note.
+        if (MidiPlayer.IsPlaybackRequested)
+        {
+            PracticeStats.AddPracticeTime(ImGui.GetIO().DeltaTime);
+        }
+
         /* The falling notes are driven by a frame accumulator, which drifts away from the playback
            clock. While practising, that clock is what decides when a note is due, so the picture is
            pinned to it and the block being waited for sits exactly on the keyboard line. */
@@ -142,7 +154,7 @@ public class ScreenCanvas
         }
 
         var verdict = _practice.Tick(now, IOHandle.Keyboard, CoreSettings.HoldStrictness / 100f);
-        PracticeStats.Count(verdict.Correct, verdict.Wrong);
+        PracticeStats.Count(now, verdict.Correct, verdict.Wrong);
 
         if (verdict.IsBlocked)
         {
@@ -165,6 +177,62 @@ public class ScreenCanvas
         {
             CountIn.Begin(BeatGrid.BeatSecondsAt(MidiFileData.BeatTimes, seconds));
         }
+    }
+
+    /// <summary>
+    /// Ends the attempt. A practice run is worth looking at, so one that counted is shown; anything
+    /// else just goes back to the top of the piece.
+    /// </summary>
+    private static void StopRun()
+    {
+        IOHandle.ReleaseHeldNotes();
+        MidiPlayer.PausePlayback();
+        CountIn.Cancel();
+        SeekTo(0);
+
+        var run = PracticeStats.Snapshot();
+        bool counted = ScoreBook.RecordRun(MidiFileData.FilePath, run);
+        PracticeStats.Reset();
+
+        if (!counted)
+        {
+            return;
+        }
+
+        SectionGrades.Update(run);
+
+        if (IsLearningMode)
+        {
+            SessionSummaryWindow.Show(MidiFileData.FilePath, run);
+        }
+    }
+
+    /// <summary>Starts the piece again from the top as a fresh attempt.</summary>
+    public static void PlayAgain()
+    {
+        DrillQueue.Clear();
+        PracticeLoop.Clear();
+        PracticeStats.Reset();
+        StartFrom(0);
+        MidiPlayer.RequestPlayback();
+    }
+
+    /// <summary>Starts the piece from a point rather than the top, counted in.</summary>
+    public static void StartAt(double seconds)
+    {
+        PracticeLoop.Clear();
+        PracticeStats.Reset();
+        StartFrom(seconds);
+        MidiPlayer.RequestPlayback();
+    }
+
+    /// <summary>Repeats a stretch of the piece until it is clean, as a fresh attempt.</summary>
+    public static void Drill(double startSeconds, double endSeconds)
+    {
+        PracticeLoop.LoopSpan(startSeconds, endSeconds);
+        PracticeStats.Reset();
+        StartFrom(startSeconds);
+        MidiPlayer.RequestPlayback();
     }
 
     private static bool IsBackingNote(int index) =>
@@ -651,6 +719,39 @@ public class ScreenCanvas
     private static float PieceDuration =>
         (float)(MidiFileData.MidiFile?.GetDuration<MetricTimeSpan>().TotalSeconds ?? 0);
 
+    /// <summary>How long the open piece runs for, in seconds.</summary>
+    public static float Duration => PieceDuration;
+
+    /// <summary>The keys practice is waiting on right now, empty when it is not waiting.</summary>
+    public static IReadOnlySet<int> AwaitedKeys => _practice?.KeysAwaited ?? new HashSet<int>();
+
+    public static bool IsPracticePanelOpen => _practicePanelOpen;
+
+    public static void TogglePracticePanel() => _practicePanelOpen = !_practicePanelOpen;
+
+    /// <summary>Moves the piece to a point and counts in, without ending the run.</summary>
+    public static void JumpTo(double seconds) => StartFrom(seconds);
+
+    /// <summary>Moves the piece to a point without counting in, which is what dragging over it does.</summary>
+    public static void ScrubTo(double seconds) => SeekTo(seconds);
+
+    /// <summary>Ends the attempt from outside the canvas, the way the stop button does.</summary>
+    public static void Stop() => StopRun();
+
+    /// <summary>
+    /// Banks what was played and starts the piece again from the top. Restarting without banking
+    /// would quietly throw away the run.
+    /// </summary>
+    public static void Restart()
+    {
+        IOHandle.ReleaseHeldNotes();
+        CountIn.Cancel();
+        ScoreBook.RecordRun(MidiFileData.FilePath, PracticeStats.Snapshot());
+        PlayAgain();
+    }
+
+    public static void DrawPracticePanelIfOpen() => DrawPracticePanel();
+
     private static void GetPlaybackInputs()
     {
         if (!IsLearningMode && !_isHoveringTextBtn)
@@ -772,6 +873,7 @@ public class ScreenCanvas
         using (AutoFont font22 = new(FontController.GetFontOfSize(22)))
         {
             CanvasPos = ImGui.GetWindowPos();
+            CanvasSize = ImGui.GetContentRegionAvail();
             RenderGrid();
 
             if (CoreSettings.FpsCounter)
@@ -788,67 +890,139 @@ public class ScreenCanvas
 
             GetInputs();
 
-            var showTopBar = ImGui.IsMouseHoveringRect(Vector2.Zero, new(ImGui.GetIO().DisplaySize.X, 300));
-            if (IsAnyDropdownOpen)
-                showTopBar = true;
-
             if (playMode)
             {
-                if (showTopBar || LockTopBar)
-                {
-                    DrawPlayModeControls();
-                    DrawPlayModeRightControls();
-                }
+                DrawPlayModeControls();
+                DrawPlayModeRightControls();
+                DrawSharedControls(playMode);
+                return;
             }
 
-            if (!playMode)
-            {
-                GetPlaybackInputs();
-                DrawCountIn();
+            GetPlaybackInputs();
+            DrawCountIn();
+            DrawOctaveLabels();
 
-                if (showTopBar || LockTopBar)
-                {
-                    DrawProgressBar();
-                    DrawPlaybackControls();
-                    DrawPlaybackRightControls();
-                }
-            }
-
-            DrawSharedControls(showTopBar, playMode);
+            PracticeChrome.DrawSectionBadge(CanvasPos);
+            PracticeChrome.DrawRunStats(CanvasPos, CanvasSize);
+            DrawShortcutHints();
         }
     }
 
     /// <summary>
-    /// Ticks where the piece changes character, so a section can be found without scrubbing for it.
+    /// The piece cut into its sections, each coloured by how it went last pass, so where the work is
+    /// can be seen before a note is played. Clicking one starts from there.
     /// </summary>
-    private static void DrawSectionMarks(float barHeight)
+    private static void DrawSectionRibbon(float top, float duration)
     {
-        if (MidiFileData.SectionTimes.Count == 0)
-            return;
-
-        float duration = (float)MidiFileData.MidiFile.GetDuration<MetricTimeSpan>().TotalSeconds;
         if (duration <= 0)
             return;
 
+        float width = ImGui.GetIO().DisplaySize.X;
+        float height = ImGuiUtils.Scaled(18);
+        float gap = ImGuiUtils.Scaled(2);
         var drawList = ImGui.GetWindowDrawList();
-        uint markColor = ImGui.GetColorU32(new Vector4(1, 1, 1, 0.45f));
 
-        foreach (var seconds in MidiFileData.SectionTimes)
+        // Boundaries either side of every section, so a piece with no marks is still one section.
+        var edges = new List<double> { 0 };
+        edges.AddRange(MidiFileData.SectionTimes);
+        edges.Add(duration);
+
+        for (int section = 1; section < edges.Count; section++)
         {
-            float x = (float)(seconds / duration) * ImGui.GetIO().DisplaySize.X;
-            drawList.AddRectFilled(new Vector2(x - 1, 0), new Vector2(x + 1, barHeight), markColor);
+            float from = (float)(edges[section - 1] / duration) * width;
+            float to = (float)(edges[section] / duration) * width;
+            if (to - from < gap)
+                continue;
+
+            float? accuracy = SectionGrades.For(section);
+            var color = accuracy is not { } graded
+                ? Palette.Unplayed
+                : PracticeGrade.IsClean(graded) ? Palette.Clean : Palette.Rough;
+
+            var min = new Vector2(from, top);
+            var max = new Vector2(to - gap, top + height);
+
+            // The top-left controls are drawn over the ribbon, so they get the pointer first.
+            bool hovered = ImGui.IsMouseHoveringRect(min, max) && !ImGui.IsAnyItemHovered();
+
+            drawList.AddRectFilled(min, max, ImGui.GetColorU32(color * (hovered ? 1.35f : 1f)),
+                ImGuiUtils.Scaled(3));
+
+            if (!hovered)
+                continue;
+
+            ImGui.SetTooltip(accuracy is { } shown
+                ? $"section {section}  ·  {shown * 100:0}% last pass"
+                : $"section {section}  ·  not played yet");
+
+            if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+            {
+                PracticeLoop.Clear();
+                StartFrom(edges[section - 1]);
+            }
+        }
+    }
+
+    /// <summary>Which weak spot is being repeated, and how to reach the next one.</summary>
+    private static void DrawDrillStrip(float top)
+    {
+        if (DrillQueue.Current is not { } spot)
+            return;
+
+        using AutoFont small = new(FontController.Font16_Icon12);
+
+        string label = $"drill {DrillQueue.Position + 1}/{DrillQueue.Count}   bars {spot.FirstBar}-{spot.LastBar}";
+        var buttonSize = ImGuiUtils.FixedSize(new Vector2(34, 26));
+        float gap = ImGuiUtils.Scaled(8);
+        float width = ImGui.CalcTextSize(label).X + gap * 4 + buttonSize.X * 3;
+        float left = (ImGui.GetIO().DisplaySize.X - width) / 2;
+
+        ImGui.SetCursorScreenPos(new Vector2(left, top));
+        ImGui.BeginDisabled(DrillQueue.Position == 0);
+        if (ImGui.Button($"{FontAwesome6.AngleLeft}##drill previous", buttonSize))
+        {
+            GoToDrill(DrillQueue.Step(-1));
+        }
+        ImGui.EndDisabled();
+
+        ImGui.GetWindowDrawList().AddText(new Vector2(left + buttonSize.X + gap, top + ImGuiUtils.Scaled(4)),
+            Palette.U32(Palette.Secondary), label);
+
+        float rightOf = left + buttonSize.X + gap * 2 + ImGui.CalcTextSize(label).X;
+        ImGui.SetCursorScreenPos(new Vector2(rightOf, top));
+        ImGui.BeginDisabled(DrillQueue.Position >= DrillQueue.Count - 1);
+        if (ImGui.Button($"{FontAwesome6.AngleRight}##drill next", buttonSize))
+        {
+            GoToDrill(DrillQueue.Step(1));
+        }
+        ImGui.EndDisabled();
+
+        ImGui.SetCursorScreenPos(new Vector2(rightOf + buttonSize.X + gap, top));
+        if (ImGui.Button($"{FontAwesome6.Xmark}##drill end", buttonSize))
+        {
+            DrillQueue.Clear();
+            PracticeLoop.Clear();
+        }
+        ImGui.SetItemTooltip("Stop drilling and play the whole piece");
+    }
+
+    private static void GoToDrill(WeakSpot? spot)
+    {
+        if (spot is { } target)
+        {
+            Drill(target.StartSeconds, target.EndSeconds);
         }
     }
 
     /// <summary>The stretch being repeated, so the loop is visible without opening the panel.</summary>
-    private static void DrawLoopSpan(float barHeight)
+    private static void DrawLoopSpan(float barHeight, float duration)
     {
-        if (!PracticeLoop.IsActive || PieceDuration <= 0)
+        if (!PracticeLoop.IsActive || duration <= 0)
             return;
 
         float width = ImGui.GetIO().DisplaySize.X;
-        float from = (float)(PracticeLoop.StartSeconds / PieceDuration) * width;
-        float to = (float)(PracticeLoop.EndSeconds / PieceDuration) * width;
+        float from = (float)(PracticeLoop.StartSeconds / duration) * width;
+        float to = (float)(PracticeLoop.EndSeconds / duration) * width;
 
         var hand = ThemeManager.RightHandCol;
         var shade = ImGui.GetColorU32(new Vector4(hand.X, hand.Y, hand.Z, 0.22f));
@@ -883,13 +1057,13 @@ public class ScreenCanvas
         if (!CoreSettings.ShowShortcutHints)
             return;
 
-        const string hints = "space  play    left right  seek    up down  speed    T  note names    G  glow    backspace  restart    esc  back";
+        const string hints = "space  play    left right  seek    up down  speed    T  note names    G  glow    backspace  stop    esc  back";
 
         using (AutoFont small = new(FontController.Font16_Icon12))
         {
             var size = ImGui.CalcTextSize(hints);
             var position = new Vector2((ImGui.GetIO().DisplaySize.X - size.X) / 2,
-                CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(122)).Y);
+                CanvasPos.Y + ImGuiUtils.Scaled(18));
 
             ImGui.SetCursorScreenPos(position);
             ImGui.TextDisabled(hints);
@@ -906,6 +1080,9 @@ public class ScreenCanvas
 
     private static void DrawProgressBar()
     {
+        // Reading the duration walks the file, so it is read once and handed down.
+        float duration = PieceDuration;
+
         ImGui.SetNextItemWidth(ImGui.GetIO().DisplaySize.X);
 
         var pBarBg = new Vector3(ThemeManager.MainBgCol.X, ThemeManager.MainBgCol.Y, ThemeManager.MainBgCol.Z);
@@ -921,7 +1098,7 @@ public class ScreenCanvas
         ImGuiTheme.Style.Colors[(int)ImGuiCol.SliderGrab] = ThemeManager.RightHandCol;
         ImGuiTheme.Style.Colors[(int)ImGuiCol.SliderGrabActive] = ThemeManager.RightHandCol;
 
-        if (ImGui.SliderFloat("##Progress slider", ref MidiPlayer.Seconds, 0, PieceDuration, "%.1f",
+        if (ImGui.SliderFloat("##Progress slider", ref MidiPlayer.Seconds, 0, duration, "%.1f",
             ImGuiSliderFlags.NoRoundToFormat | ImGuiSliderFlags.AlwaysClamp | ImGuiSliderFlags.NoInput))
         {
             SeekTo(MidiPlayer.Seconds);
@@ -934,13 +1111,12 @@ public class ScreenCanvas
         }
 
         var pBarHeight = ImGui.GetItemRectSize().Y;
-        var playbackPercentage = MidiPlayer.Seconds * 100 / (float)MidiFileData.MidiFile.GetDuration<MetricTimeSpan>().TotalSeconds;
-        var pBarWidth = ImGui.GetIO().DisplaySize.X * playbackPercentage / 100;
+        var pBarWidth = duration <= 0 ? 0 : ImGui.GetIO().DisplaySize.X * MidiPlayer.Seconds / duration;
         var v3 = new Vector3(ThemeManager.RightHandCol.X, ThemeManager.RightHandCol.Y, ThemeManager.RightHandCol.Z);
         ImGui.GetWindowDrawList().AddRectFilled(Vector2.Zero, new Vector2(pBarWidth, pBarHeight), ImGui.GetColorU32(new Vector4(v3, 0.2f)));
 
-        DrawSectionMarks(pBarHeight);
-        DrawLoopSpan(pBarHeight);
+        DrawLoopSpan(pBarHeight, duration);
+        DrawSectionRibbon(pBarHeight + ImGuiUtils.Scaled(3), duration);
         DrawShortcutHints();
 
         ImGuiTheme.Style.Colors[(int)ImGuiCol.FrameBg] = oldFrameBg;
@@ -978,14 +1154,7 @@ public class ScreenCanvas
             // STOP BUTTON
             if (ImGui.Button($"{FontAwesome6.Stop}", new(ImGuiUtils.FixedSize(new Vector2(50)).X, ImGui.GetWindowSize().Y)) || ImGui.IsKeyPressed(ImGuiKey.Backspace, false))
             {
-                IOHandle.ReleaseHeldNotes();
-                MidiPlayer.PausePlayback();
-                CountIn.Cancel();
-                SeekTo(0);
-
-                // back to the top is a new attempt: bank the run, then start counting again
-                ScoreBook.RecordRun(MidiFileData.FilePath, PracticeStats.CorrectNotes, PracticeStats.WrongNotes);
-                PracticeStats.Reset();
+                StopRun();
             }
 #if OT_WINDOWS
             ImGui.SameLine();
@@ -1037,17 +1206,16 @@ public class ScreenCanvas
     private static void DrawPlaybackRightControls()
     {
         bool hasSideButton = !IsLearningMode;
-        int muteSlot = hasSideButton ? 4 : 3;
+        int muteSlot = hasSideButton ? 3 : 2;
 
         var directionIcon = UpDirection ? FontAwesome6.ArrowUp : FontAwesome6.ArrowDown;
-        var icon = LockTopBar ? FontAwesome6.Lock : FontAwesome6.LockOpen;
         var showTextIcon = ShowTextNotes ? FontAwesome6.TextHeight : FontAwesome6.TextSlash;
 
         if (!IsLearningMode && !IsEditMode)
         {
             // NOTES DIRECTION BUTTON
             ImGui.PushFont(FontController.Font16_Icon16);
-            ImGui.SetCursorScreenPos(IconSlot(3));
+            ImGui.SetCursorScreenPos(IconSlot(2));
             if (ImGui.Button(directionIcon, ImGuiUtils.FixedSize(new Vector2(50))))
             {
                 SetUpDirection(!UpDirection);
@@ -1059,7 +1227,7 @@ public class ScreenCanvas
         {
             // AUTO HAND SPLIT BUTTON
             ImGui.PushFont(FontController.Font16_Icon16);
-            ImGui.SetCursorScreenPos(IconSlot(3));
+            ImGui.SetCursorScreenPos(IconSlot(2));
             if (ImGui.Button(FontAwesome6.WandMagic, ImGuiUtils.FixedSize(new Vector2(50))))
             {
                 LeftRightData.S_IsRightNote = HandSplitter.Split(MidiFileData.Notes, MidiFileData.NoteTracks);
@@ -1071,7 +1239,7 @@ public class ScreenCanvas
 
         // NOTES NOTATION BUTTON
         ImGui.PushFont(FontController.Font16_Icon16);
-        ImGui.SetCursorScreenPos(IconSlot(2));
+        ImGui.SetCursorScreenPos(IconSlot(1));
         if (ImGui.Button(showTextIcon, ImGuiUtils.FixedSize(new Vector2(50))))
         {
             SetTextNotes(!ShowTextNotes);
@@ -1105,7 +1273,7 @@ public class ScreenCanvas
                 }
             }
 
-            ImGui.SetCursorScreenPos(IconSlot(2) + new Vector2(0, ImGuiUtils.FixedSize(new Vector2(60)).Y));
+            ImGui.SetCursorScreenPos(IconSlot(1) + new Vector2(0, ImGuiUtils.FixedSize(new Vector2(60)).Y));
             ImGui.BeginGroup();
             foreach (var textType in Enum.GetValues<TextTypes>())
             {
@@ -1141,15 +1309,6 @@ public class ScreenCanvas
         ImGui.PopFont();
         ImGui.SetItemTooltip("Silence Openthesia and play on your own piano");
 
-        // LOCK BUTTON
-        ImGui.PushFont(FontController.Font16_Icon16);
-        ImGui.SetCursorScreenPos(IconSlot(1));
-        if (ImGui.Button(icon, ImGuiUtils.FixedSize(new Vector2(50))))
-        {
-            SetLockTopBar(!LockTopBar);
-        }
-        ImGui.PopFont();
-
         var fullScreenIcon = Program._window.WindowState == WindowState.BorderlessFullScreen ? FontAwesome6.Minimize : FontAwesome6.Expand;
 
         // FULLSCREEN BUTTON
@@ -1171,7 +1330,6 @@ public class ScreenCanvas
         ImGui.SetNextItemWidth(-1);
         if (ImGui.BeginCombo("##Fall speed", $"{FallSpeed}", ImGuiComboFlags.HeightLarge))
         {
-            _comboFallSpeed = true;
             foreach (var speed in Enum.GetValues(typeof(FallSpeeds)))
             {
                 if (ImGui.Selectable(speed.ToString()))
@@ -1181,14 +1339,11 @@ public class ScreenCanvas
             }
             ImGui.EndCombo();
         }
-        else
-            _comboFallSpeed = false;
 
         ImGui.TextDisabled("tempo");
         ImGui.SetNextItemWidth(-1);
         if (ImGui.BeginCombo("##Playback speed", $"{MidiPlayer.Speed}x", ImGuiComboFlags.HeightLarge))
         {
-            _comboPlaybackSpeed = true;
             for (float i = 0.25f; i <= 4; i += 0.25f)
             {
                 if (ImGui.Selectable($"{i}x"))
@@ -1198,8 +1353,6 @@ public class ScreenCanvas
             }
             ImGui.EndCombo();
         }
-        else
-            _comboPlaybackSpeed = false;
     }
 
     /// <summary>
@@ -1211,12 +1364,13 @@ public class ScreenCanvas
         if (!_practicePanelOpen)
             return;
 
-        float width = ImGuiUtils.FixedSize(new Vector2(210)).X;
-        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - width - ImGuiUtils.FixedSize(new Vector2(20)).X,
-            CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(112)).Y));
+        // Under the rail on the right, where it hangs off the button that opened it.
+        float width = ImGuiUtils.FixedSize(new Vector2(230)).X;
+        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - width - ImGuiUtils.Scaled(20),
+            PracticeChrome.U(PracticeChrome.RailHeight + PracticeChrome.RibbonHeight) + ImGuiUtils.Scaled(14)));
 
-        ImGui.PushStyleColor(ImGuiCol.ChildBg, ThemeManager.MainBgCol * 0.92f);
-        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 8f);
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, Palette.Panel);
+        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, ImGuiUtils.Scaled(Cards.Radius));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, ImGuiUtils.FixedSize(new Vector2(10)));
 
         if (ImGui.BeginChild("Practice panel", new Vector2(width, 0),
@@ -1394,7 +1548,7 @@ public class ScreenCanvas
     /// </summary>
     private static void DrawChannelsDropdown()
     {
-        if (!MidiChannels.HasMultipleChannels)
+        if (MidiChannels.Channels.Count == 0)
             return;
 
         ImGui.TextDisabled("tracks");
@@ -1402,17 +1556,17 @@ public class ScreenCanvas
 
         int total = MidiChannels.Channels.Count;
         int audible = total - MidiChannels.MutedCount;
-        string label = MidiChannels.MutedCount == 0
-            ? $"{FontAwesome6.Sliders} All tracks"
-            : $"{FontAwesome6.Sliders} {audible}/{total} tracks";
+
+        /* A file written on one channel still gets the row, naming the instrument it holds. Hiding it
+           reads as a setting that went missing, and leaves no way to see what the file actually is. */
+        string label = total == 1
+            ? $"{FontAwesome6.Sliders} {MidiChannels.Channels[0].Name}"
+            : MidiChannels.MutedCount == 0
+                ? $"{FontAwesome6.Sliders} All tracks"
+                : $"{FontAwesome6.Sliders} {audible}/{total} tracks";
 
         if (!ImGui.BeginCombo("##Channels", label, ImGuiComboFlags.WidthFitPreview | ImGuiComboFlags.HeightLarge))
-        {
-            _comboChannels = false;
             return;
-        }
-
-        _comboChannels = true;
 
         if (ImGui.BeginTable("Channel parts", 3, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.PadOuterX))
         {
@@ -1504,11 +1658,8 @@ public class ScreenCanvas
         ImGui.PopFont();
     }
 
-    private static void DrawSharedControls(bool showTopBar, bool playMode)
+    private static void DrawSharedControls(bool playMode)
     {
-        if (!showTopBar && !LockTopBar)
-            return;
-
         // BACK BUTTON
         ImGui.PushFont(FontController.Font16_Icon16);
         ImGui.BeginDisabled(ScreenRecorder.Status == RecorderStatus.Recording);
@@ -1520,7 +1671,7 @@ public class ScreenCanvas
             MidiPlayer.Timer = 0;
             CountIn.Cancel();
             PracticeLoop.Clear();
-            ScoreBook.RecordRun(MidiFileData.FilePath, PracticeStats.CorrectNotes, PracticeStats.WrongNotes);
+            ScoreBook.RecordRun(MidiFileData.FilePath, PracticeStats.Snapshot());
             SetLearningMode(false);
             _practice = null;
             var route = playMode ? Enums.Windows.Home : Enums.Windows.MidiBrowser;
@@ -1545,14 +1696,10 @@ public class ScreenCanvas
         ImGui.ColorEdit4("Left Hand Color", ref ThemeManager.LeftHandCol, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoLabel
             | ImGuiColorEditFlags.NoDragDrop | ImGuiColorEditFlags.NoOptions | ImGuiColorEditFlags.NoAlpha);
 
-        _leftHandColorPicker = ImGui.IsPopupOpen("Left Hand Colorpicker");
-
         // RIGHT HAND COLOR PICKER
         ImGui.SetCursorScreenPos(new(ImGuiUtils.FixedSize(new Vector2(115)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(110)).Y));
         ImGui.ColorEdit4("Right Hand Color", ref ThemeManager.RightHandCol, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoLabel
             | ImGuiColorEditFlags.NoDragDrop | ImGuiColorEditFlags.NoOptions | ImGuiColorEditFlags.NoAlpha);
-
-        _rightHandColorPicker = ImGui.IsPopupOpen("Right Hand Colorpicker");
 
         if (!playMode)
         {
@@ -1565,7 +1712,6 @@ public class ScreenCanvas
             ImGui.SetCursorScreenPos(new(ImGuiUtils.FixedSize(new Vector2(140)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
             if (ImGui.BeginCombo("##SoundFont", SoundFontPlayer.ActiveSoundFont, ImGuiComboFlags.HeightLargest | ImGuiComboFlags.WidthFitPreview))
             {
-                _comboSoundFont = true;
                 foreach (var folderPath in SoundFontsPathsManager.SoundFontsPaths)
                 {
                     foreach (var soundFontPath in SafeDirectory.GetFiles(folderPath).Where(f => Path.GetExtension(f) == ".sf2"))
@@ -1579,8 +1725,6 @@ public class ScreenCanvas
                 }
                 ImGui.EndCombo();
             }
-            else
-                _comboSoundFont = false;
         }
 #if OT_WINDOWS
         else if (CoreSettings.SoundEngine == SoundEngine.Plugins)
@@ -1592,8 +1736,6 @@ public class ScreenCanvas
             ImGui.SetCursorScreenPos(new(ImGuiUtils.FixedSize(new Vector2(140)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
             if (ImGui.BeginCombo("##Plugins", name, ImGuiComboFlags.HeightLargest | ImGuiComboFlags.WidthFitPreview))
             {
-                _comboPlugins = true;
-
                 ImGui.SeparatorText("Instrument");
 
                 ImGui.Text(name);
@@ -1652,8 +1794,6 @@ public class ScreenCanvas
 
                 ImGui.EndCombo();
             }
-            else
-                _comboPlugins = false;
         }
 #endif
 
@@ -1727,17 +1867,6 @@ public class ScreenCanvas
 
     private static void DrawPlayModeRightControls()
     {
-        var icon = LockTopBar ? FontAwesome6.Lock : FontAwesome6.LockOpen;
-
-        // LOCK BUTTON
-        ImGui.PushFont(FontController.Font16_Icon16);
-        ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(280)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
-        if (ImGui.Button(icon, ImGuiUtils.FixedSize(new Vector2(50))))
-        {
-            SetLockTopBar(!LockTopBar);
-        }
-        ImGui.PopFont();
-
         if (!MidiRecording.IsRecording())
         {
             // VIEW LAST RECORDING BUTTON

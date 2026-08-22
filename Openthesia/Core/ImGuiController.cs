@@ -74,36 +74,77 @@ public class ImGuiController : IDisposable
 
     public unsafe void LoadFonts()
     {
-        // load custom font
-        if (!TryGetEmbeddedResourceBytes("Inter", out var fontData) || fontData == null)
+        if (!TryGetEmbeddedResourceBytes("SpaceGrotesk-Medium", out var uiFont) || uiFont == null)
         {
             throw new InvalidOperationException("The interface font is not embedded in this build.");
         }
 
-        GCHandle pinnedArray = GCHandle.Alloc(fontData, GCHandleType.Pinned);
-        IntPtr pointer = pinnedArray.AddrOfPinnedObject();
+        if (!TryGetEmbeddedResourceBytes("JetBrainsMono-Regular", out var monoFont) || monoFont == null)
+        {
+            throw new InvalidOperationException("The mono font is not embedded in this build.");
+        }
+
+        var pinnedUi = GCHandle.Alloc(uiFont, GCHandleType.Pinned);
+        var pinnedMono = GCHandle.Alloc(monoFont, GCHandleType.Pinned);
+        IntPtr ui = pinnedUi.AddrOfPinnedObject();
+        IntPtr mono = pinnedMono.AddrOfPinnedObject();
 
         // DPI scaling > 200% causes font sizes that are too big for the device texture
         float dpiScaleFactor = NativeUi.GetDpiScale(Program._window.Handle) * CoreSettings.UiScale;
         FontController.DSF = dpiScaleFactor;
 
-        FontController.Font16_Icon12 = ImGui.GetIO().Fonts.AddFontFromMemoryTTF(pointer, fontData.Length, 16 * dpiScaleFactor);
+        var fonts = ImGui.GetIO().Fonts;
+
+        FontController.Font16_Icon12 = fonts.AddFontFromMemoryTTF(ui, uiFont.Length, 16 * dpiScaleFactor);
         LoadIcons(12);
 
-        FontController.Font16_Icon16 = ImGui.GetIO().Fonts.AddFontFromMemoryTTF(pointer, fontData.Length, 16 * dpiScaleFactor);
+        FontController.Font16_Icon16 = fonts.AddFontFromMemoryTTF(ui, uiFont.Length, 16 * dpiScaleFactor);
         LoadIcons(16);
 
-        FontController.Title = ImGui.GetIO().Fonts.AddFontFromMemoryTTF(pointer, fontData.Length, 80 * dpiScaleFactor);
-        FontController.BigIcon = ImGui.GetIO().Fonts.AddFontFromMemoryTTF(pointer, fontData.Length, 120 * dpiScaleFactor);
+        FontController.Title = fonts.AddFontFromMemoryTTF(ui, uiFont.Length, 80 * dpiScaleFactor);
+        FontController.BigIcon = fonts.AddFontFromMemoryTTF(ui, uiFont.Length, 120 * dpiScaleFactor);
         LoadIcons(120);
 
-        for (int i = 17; i <= 25; i++)
+        foreach (int size in FontController.UiSizes)
         {
-            FontController.FontSizes.Add(ImGui.GetIO().Fonts.AddFontFromMemoryTTF(pointer, fontData.Length, i * dpiScaleFactor));
-            LoadIcons(i);
+            FontController.FontSizes.Add(fonts.AddFontFromMemoryTTF(ui, uiFont.Length, size * dpiScaleFactor));
+
+            // The big display sizes are only ever set in figures and titles, never beside an icon.
+            if (size <= 30)
+            {
+                LoadIcons(size);
+            }
         }
 
-        pinnedArray.Free();
+        foreach (int size in FontController.MonoSizes)
+        {
+            FontController.MonoFonts.Add(fonts.AddFontFromMemoryTTF(mono, monoFont.Length, size * dpiScaleFactor));
+        }
+
+        FontController.Label = TrackedMono(fonts, mono, monoFont.Length, 11, dpiScaleFactor);
+        FontController.LabelSmall = TrackedMono(fonts, mono, monoFont.Length, 10, dpiScaleFactor);
+
+        pinnedUi.Free();
+        pinnedMono.Free();
+    }
+
+    /// <summary>
+    /// Mono with the letters pushed apart. ImGui has no letter-spacing, but the atlas can bake the
+    /// extra advance into the glyphs, which is what the small caps headings are set in.
+    /// </summary>
+    private static unsafe ImFontPtr TrackedMono(
+        ImFontAtlasPtr fonts, IntPtr data, int length, float size, float dpiScaleFactor)
+    {
+        ImFontConfigPtr config = ImGuiNative.ImFontConfig_ImFontConfig();
+        config.FontDataOwnedByAtlas = false;
+        config.OversampleH = 2;
+        config.OversampleV = 1;
+        config.PixelSnapH = true;
+
+        // 0.16em, the tracking the design sets its labels at.
+        config.GlyphExtraSpacing = new Vector2(size * 0.16f * dpiScaleFactor, 0);
+
+        return fonts.AddFontFromMemoryTTF(data, length, size * dpiScaleFactor, config);
     }
 
     static unsafe void LoadIcons(float fontSize)

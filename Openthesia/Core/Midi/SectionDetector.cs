@@ -4,15 +4,31 @@ using Melanchall.DryWetMidi.Interaction;
 namespace Openthesia.Core.Midi;
 
 /// <summary>
-/// Finds where a piece changes character — verse to chorus, a new section — so the progress bar can
-/// show it. Files written by arrangers almost never carry marker events, so the structure has to be
-/// read out of the notes: each bar is reduced to which pitch classes it uses and how busy it is, and
-/// a boundary is a bar whose neighbourhood stops resembling the one before it.
+/// Finds where a piece changes character — verse to chorus, a new section — so the piece can be
+/// navigated and graded a part at a time. Files written by arrangers almost never carry marker
+/// events, so the structure has to be read out of the notes.
+///
+/// Two readings, because a section boundary shows up as either. A stretch of music that comes back
+/// later is the strongest evidence there is, so repeats are looked for first and weighed highest;
+/// where nothing repeats, a bar whose neighbourhood stops resembling the one before it will do.
 /// </summary>
 public static class SectionDetector
 {
     /// <summary>Bars either side of a boundary that are compared with each other.</summary>
     private const int ComparisonWindowBars = 4;
+
+    /// <summary>
+    /// How alike two bars have to be to count as the same material. Set low, an ostinato matches
+    /// itself at every lag and the piece dissolves into repeats; set high, a repeat with a changed
+    /// left hand is missed.
+    /// </summary>
+    private const float RepeatSimilarity = 0.86f;
+
+    /// <summary>
+    /// Sections a piece is cut into at most. Past this the ribbon is a barcode, and the point of a
+    /// section is that it is a thing you can decide to play.
+    /// </summary>
+    private const int MaximumSections = 8;
 
     /// <summary>A section shorter than this is a variation, not a new part.</summary>
     private const int MinimumSectionBars = 6;
@@ -76,17 +92,134 @@ public static class SectionDetector
 
         LastNovelty = novelty;
 
+        var candidates = new Dictionary<int, float>();
+
+        foreach (var (bar, score) in RepeatBoundaries(bars, barCount, minimumSection))
+        {
+            candidates[bar] = Math.Max(candidates.GetValueOrDefault(bar), score);
+        }
+
+        foreach (var (bar, score) in NoveltyBoundaries(novelty, barCount, standardDeviations))
+        {
+            candidates[bar] = Math.Max(candidates.GetValueOrDefault(bar), score);
+        }
+
+        var chosen = new List<int>();
+
+        foreach (int bar in candidates.OrderByDescending(entry => entry.Value).Select(entry => entry.Key))
+        {
+            if (chosen.Count >= MaximumSections - 1)
+            {
+                break;
+            }
+
+            if (bar < minimumSection || bar > barCount - minimumSection)
+            {
+                continue;
+            }
+
+            if (chosen.Any(taken => Math.Abs(taken - bar) < minimumSection))
+            {
+                continue;
+            }
+
+            chosen.Add(bar);
+        }
+
+        return chosen
+            .OrderBy(bar => bar)
+            .Select(bar => TimeConverter.ConvertTo<MetricTimeSpan>(bar * ticksPerBar, tempoMap).TotalSeconds)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Bars where a stretch that comes back later starts or ends. Walked one lag at a time: a run of
+    /// bars that match the same distance earlier is the same music played again, and both ends of it
+    /// are places a player would call a section boundary.
+    /// </summary>
+    private static IEnumerable<(int Bar, float Score)> RepeatBoundaries(
+        float[][] bars, int barCount, int minimumSection)
+    {
+        /* An ostinato repeats at every lag, so it would be cut into sections wherever the arithmetic
+           happened to land. A piece whose bars already look like the bar before them has no repeat
+           structure to read — only novelty can say anything about it. */
+        if (IsOstinato(bars, barCount))
+        {
+            yield break;
+        }
+
+        for (int lag = minimumSection; lag <= barCount - minimumSection; lag++)
+        {
+            int runStart = -1;
+
+            for (int bar = lag; bar <= barCount; bar++)
+            {
+                bool alike = bar < barCount && 1f - Distance(bars[bar], bars[bar - lag]) >= RepeatSimilarity;
+
+                if (alike)
+                {
+                    if (runStart < 0)
+                    {
+                        runStart = bar;
+                    }
+                    continue;
+                }
+
+                if (runStart < 0)
+                {
+                    continue;
+                }
+
+                int length = bar - runStart;
+                if (length >= minimumSection)
+                {
+                    // A longer repeat is stronger evidence, but never weaker than any novelty peak.
+                    float score = 1f + Math.Min(1f, length / (float)(minimumSection * 4));
+
+                    yield return (runStart, score);
+                    yield return (runStart - lag, score);
+                    yield return (bar, score);
+                }
+
+                runStart = -1;
+            }
+        }
+    }
+
+    /// <summary>Whether nearly every bar is the bar before it played again.</summary>
+    private static bool IsOstinato(float[][] bars, int barCount)
+    {
+        const float SelfSimilarFraction = 0.9f;
+        int alike = 0;
+
+        for (int bar = 1; bar < barCount; bar++)
+        {
+            if (1f - Distance(bars[bar], bars[bar - 1]) >= RepeatSimilarity)
+            {
+                alike++;
+            }
+        }
+
+        return alike >= (barCount - 1) * SelfSimilarFraction;
+    }
+
+    /// <summary>Bars that stand out from the piece as a whole, for music that never repeats.</summary>
+    private static IEnumerable<(int Bar, float Score)> NoveltyBoundaries(
+        float[] novelty, int barCount, float standardDeviations)
+    {
         var scored = novelty.Skip(ComparisonWindowBars).Take(barCount - ComparisonWindowBars * 2).ToList();
+        if (scored.Count == 0)
+        {
+            yield break;
+        }
+
         float mean = scored.Average();
         float deviation = MathF.Sqrt(scored.Sum(value => (value - mean) * (value - mean)) / scored.Count);
         float threshold = Math.Max(mean + deviation * standardDeviations, MinimumNovelty);
 
-        var boundaries = new List<double>();
-        int lastBoundaryBar = 0;
-
         for (int bar = ComparisonWindowBars; bar < barCount - ComparisonWindowBars; bar++)
         {
-            if (novelty[bar] <= threshold || bar - lastBoundaryBar < minimumSection)
+            if (novelty[bar] <= threshold)
             {
                 continue;
             }
@@ -97,12 +230,8 @@ public static class SectionDetector
                 continue;
             }
 
-            var time = TimeConverter.ConvertTo<MetricTimeSpan>(bar * ticksPerBar, tempoMap);
-            boundaries.Add(time.TotalSeconds);
-            lastBoundaryBar = bar;
+            yield return (bar, Math.Min(1f, novelty[bar] / (threshold * 2)));
         }
-
-        return boundaries;
     }
 
     private static long TicksPerQuarterNote(MidiFile midiFile) =>

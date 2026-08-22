@@ -43,7 +43,7 @@ public abstract class ImGuiWindow
         return ref _active;
     }
 
-    public void SetActive(bool active)
+    public virtual void SetActive(bool active)
     {
         _active = active;
     }

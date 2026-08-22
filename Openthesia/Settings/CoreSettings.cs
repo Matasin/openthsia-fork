@@ -14,7 +14,8 @@ public static class CoreSettings
     private static bool _animatedBackground = true;
     public static ref bool AnimatedBackground => ref _animatedBackground;
 
-    private static bool _neonFx = true;
+    /// <summary>Off: the glow is three stacked rectangles faking a blur, and the blocks read better flat.</summary>
+    private static bool _neonFx;
     public static ref bool NeonFx => ref _neonFx;
 
     private static bool _keypressColorMatch;
@@ -50,12 +51,19 @@ public static class CoreSettings
     private static bool _metronome;
     public static ref bool Metronome => ref _metronome;
 
-    /// <summary>A bar counted in before a run or a repeat starts, so the first note is not late.</summary>
-    private static bool _countIn = true;
+    /// <summary>
+    /// A bar counted in before a run or a repeat starts. Off: practice waits at the first note
+    /// anyway, so counting in only delays a player who is already ready.
+    /// </summary>
+    private static bool _countIn;
     public static ref bool CountIn => ref _countIn;
 
     private static bool _mutedOutput;
     public static ref bool MutedOutput => ref _mutedOutput;
+
+    /// <summary>Minutes of practice a day the home screen measures today against.</summary>
+    private static int _dailyPracticeMinutes = 20;
+    public static ref int DailyPracticeMinutes => ref _dailyPracticeMinutes;
 
     private static int _noteRoundness = 7;
     public static ref int NoteRoundness => ref _noteRoundness;
@@ -149,6 +157,21 @@ public static class CoreSettings
     public static void SetMutedOutput(bool onoff)
     {
         _mutedOutput = onoff;
+    }
+
+    public static void SetMetronome(bool onoff)
+    {
+        _metronome = onoff;
+    }
+
+    public static void SetCountIn(bool onoff)
+    {
+        _countIn = onoff;
+    }
+
+    public static void SetDailyPracticeMinutes(int minutes)
+    {
+        _dailyPracticeMinutes = Math.Clamp(minutes, 5, 180);
     }
 
     public static void SetNoteRoundness(int value)

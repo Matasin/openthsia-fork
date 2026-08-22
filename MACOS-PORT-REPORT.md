@@ -192,20 +192,31 @@ cd ~/openthesia-fork/tools/midicheck && dotnet run -c Release
 | Feature | Notes |
 | --- | --- |
 | Automatic hand separation | `HandSplitter` guesses left/right on load: by track or channel when a file has exactly two voices whose registers are far enough apart, otherwise a k-means split of the register. On by default (Settings → PLAYBACK). A saved hands file always wins; edit mode has a wand button to re-run it. |
-| Per-channel muting | The playback screen lists the channels the file actually uses, named from their program change (`Drums`, `Electric Bass (finger)`, …). Muted channels are neither played nor drawn, and muting re-runs the hand split over what is left — which is what turns a full arrangement into a two-hand piano part. |
+| Per-channel muting | The playback screen lists the channels the file actually uses, named from their program change (`Drums`, `Electric Bass (finger)`, …). Muted channels are neither played nor drawn, and muting re-runs the hand split over what is left — which is what turns a full arrangement into a two-hand piano part. A file written on one channel keeps the row, naming the one instrument it holds, rather than hiding a setting that looks lost. |
 | Recent files | Remembered across runs and listed first in the browser. |
 | Browser rework | Folder shown per row, cached folder scan instead of a filesystem hit every frame, empty and no-match states. |
 | Open a file from the command line | `open -a Openthesia --args song.mid`. |
 | Video recording settings hidden | The feature has no macOS backend, so the settings section is compiled out too. |
 | Practice decided on the clock | `PracticeSession` reads which chord is owed, whether a strike may answer it and how long a key is held from the playback clock. It was read off the screen before — a note counted as arriving when its block overlapped the keyboard line — which fails differently at every frame rate. Nothing in it knows about pixels or the loaded file, so it is covered by tests. |
 | Section repeat, count-in, metronome | The detected sections can be stepped through and one of them repeated until it is clean, with a bar counted in before each pass and a click on the beat. Practice mode stops at every note, so the piece keeps no tempo of its own without one. |
+| Pedal-baked holds trimmed | A transcription usually writes the sustain pedal into the note lengths, so a bass note is four beats long because the pedal held it, not a finger. `PedalHolds` shortens any note still sounding at a strike its part cannot cover with two hands, longest held first, until what is left is playable — a note struck within the last 120ms is the same grab and is left alone. The sound is untouched: playback reads the file's own events, so the note still rings. On a well written file it changes nothing. |
 | Accuracy per piece | Notes struck when Openthesia asked for them against notes struck when it did not, banked per file as a best run. |
+| The top bar stays put | The controls used to fade out unless the pointer was near the top of the screen, and the lock that pinned them lived inside the bar it hid. Both are gone: the bar is always there. |
+| Runs recorded with their shape | `ScoreBook` keeps every attempt worth counting — dated, timed, and broken down by section and by bar — alongside the best figures. `PracticeStats` charges each note to the point in the piece it was due at. |
+| Session summary | Stopping a practice run opens a screen showing today's best, the change against the best and against the last session, one bar per bar of music, a per-section table and the worst bars, with a button to drill them. |
+| Weak spots and drilling | `WeakSpots` cuts a run into four-bar stretches worth repeating, worst first and never overlapping. `PracticeLoop.LoopSpan` repeats an arbitrary stretch rather than a whole section, and the drill queue is stepped through from the practice screen. |
+| Section ribbon | The piece under the progress bar, cut into its sections and coloured by how each went last pass — clean, rough, or never played. It is the progress bar too: clicking moves to the moment under the cursor and dragging scrubs, counting in once the drag is over. |
+| Home dashboard | Where you left off, today's minutes against a goal, the streak, the weak spots waiting, and the recent pieces with their ribbons. Replaces the four-button splash. |
+| Library rows say where a piece stands | A progress ribbon, a state chip, the best run and the length. File lengths are cached by path and last-write time, and parsed a few per frame, so a rescan is not a stall. |
+| Settings sidebar and preview | The five tabs became a column, and the Look section previews note blocks over real keys under the current settings. |
+| Platform shortcuts | Cmd+Q quits and Cmd+, opens settings (Ctrl elsewhere). SDL hands these keys to the app rather than acting on them. |
 
 ## Tests and CI
 
 `tests/Openthesia.Tests` covers the parts whose output is only visible as behaviour: which notes
-practice waits for, which hand a note lands in, where a section starts, how a section is cut and how
-a bar is counted in. `.github/workflows/build.yml` builds macOS and Windows and runs them, since
+practice waits for, which hand a note lands in, where a section starts, how a section is cut, how a
+bar is counted in, which bar and section a note is charged to, which stretches a run marks as worth
+repeating, how the drill queue steps, and which holds are shortened to what two hands can keep. `.github/workflows/build.yml` builds macOS and Windows and runs them, since
 every change made here has to leave the Windows build alone.
 
 ```sh

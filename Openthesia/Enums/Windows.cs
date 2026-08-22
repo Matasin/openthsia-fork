@@ -8,5 +8,6 @@ public enum Windows
     ModeSelection,
     MidiPlayback,
     PlayMode,
+    SessionSummary,
     Settings
 }

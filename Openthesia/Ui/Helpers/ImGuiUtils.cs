@@ -11,6 +11,11 @@ public static class ImGuiUtils
         return size * FontController.DSF;
     }
 
+    public static float Scaled(float value)
+    {
+        return value * FontController.DSF;
+    }
+
     public static void Spacing(int count = 1)
     {
         for (int i = 0; i < count; i++)

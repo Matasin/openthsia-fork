@@ -26,8 +26,12 @@ In the Play mode you can visualize midi inputs as rising note blocks and also re
 - **Midi playback**: play and visualize midi files at different speeds, tempo and notes direction
 - **Learning mode**: wait for the right key input before going to the next note
 - **Practice a section**: repeat one part of a piece until it is clean, with a count-in and a metronome
+- **Session summary**: what a run was actually like — accuracy bar by bar, section by section, and the worst bars
+- **Drill weak spots**: repeat the four bars that went wrong, then step to the next one
+- **Progress that persists**: dated runs per piece, a practice streak and a daily goal on the home screen
 - **Play mode**: visualize midi input realtime and record it to export it as a midi file
 - **Hands separation**: differentiate between left and right hand with colors
+- **Pedal-baked holds**: a note a transcription holds down because the pedal did is shortened to what a hand can keep, so a piece never asks for a third one
 - **SoundFonts support**: built-in and external sounds support through .sf2 files
 - **Video recording**: capture video of your MIDI playbacks or performances and export them directly.
 - **Plugins support**: use your favorite VST2 instruments and audio effects directly inside Openthesia!

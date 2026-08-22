@@ -34,8 +34,10 @@ public class PianoRenderer
         ImDrawListPtr draw_list = ImGui.GetWindowDrawList();
         P = ImGui.GetCursorScreenPos();
 
-        Width = ImGui.GetIO().DisplaySize.X * 1.9f / 100;
-        Height = ImGui.GetIO().DisplaySize.Y - ImGui.GetIO().DisplaySize.Y * 76f / 100;
+        Width = ImGui.GetIO().DisplaySize.X / 52f;
+
+        // The keys fill whatever the screen left them, rather than a fixed share of the window.
+        Height = ImGui.GetContentRegionAvail().Y;
 
         int cur_key = 22; // Start from first black key since we need to handle black keys mouse input before white ones
 

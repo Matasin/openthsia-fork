@@ -35,6 +35,18 @@ var staging = factory.CreateTexture(TextureDescription.Texture2D(
 var controller = new ImGuiController(gd, framebuffer.OutputDescription, Width, Height);
 ImGuiController.LoadImages(gd, controller);
 ProgramData.Initialize();
+
+/* The library reads the scanned folders, and a redirected HOME has none of the real ones. Added
+   before the first frame so the browser's own scan picks it up. */
+if (Environment.GetEnvironmentVariable("RC_SEED_HISTORY") == "1" && args.Length > 1)
+{
+    var songFolder = Path.GetDirectoryName(Path.GetFullPath(args[1]));
+    if (songFolder != null && !Openthesia.Settings.MidiPathsManager.MidiPaths.Contains(songFolder))
+    {
+        Openthesia.Settings.MidiPathsManager.MidiPaths.Add(songFolder);
+    }
+}
+
 var app = new Openthesia.Core.Application();
 
 var cl = factory.CreateCommandList();
@@ -107,15 +119,17 @@ foreach (var device in Melanchall.DryWetMidi.Multimedia.InputDevice.GetAll())
 WindowsManager.SetWindow(Windows.Settings);
 Capture("02-settings");
 
-// click each settings tab so its contents can be looked at
-foreach (var (tab, x) in new[] { ("Library", 408f), ("Sound", 501f), ("Practice", 599f), ("Look", 690f) })
+/* Click each entry in the settings sidebar so its contents can be looked at. The list starts at the
+   settings container's top left corner and every row is the same height. */
+var sidebarTop = new Vector2(84 + 24, 44 + 52);
+foreach (var (section, index) in new[] { "Library", "Sound", "Practice", "Look" }.Select((name, i) => (name, i + 1)))
 {
-    var tabAt = new Vector2(x, 193f);
-    Frame(tabAt, pressed: false);
-    Frame(tabAt, pressed: true);
-    Frame(tabAt, pressed: true);
-    Frame(tabAt, pressed: false);
-    Capture($"02-settings-{tab.ToLower()}");
+    var rowAt = sidebarTop + new Vector2(110, 23 + index * 52);
+    Frame(rowAt, pressed: false);
+    Frame(rowAt, pressed: true);
+    Frame(rowAt, pressed: true);
+    Frame(rowAt, pressed: false);
+    Capture($"02-settings-{section.ToLower()}");
 }
 
 WindowsManager.SetWindow(Windows.Home);
@@ -142,6 +156,15 @@ if (midiPath != null)
     MidiPlayer.Timer = seekMs / 1000f * 100f * Openthesia.Core.ScreenCanvasControls.FallSpeedVal;
     Console.WriteLine($"Auto split, all channels: right={LeftRightData.S_IsRightNote.Count(x => x)} left={LeftRightData.S_IsRightNote.Count(x => !x)}");
     Capture("05-playback-all-tracks");
+
+    /* The section ribbon is the progress bar, so a click on it has to land on the moment under the
+       cursor rather than on the start of the section that moment falls in. */
+    var ribbonAt = new Vector2(Width * 0.6f, 82);
+    Frame(ribbonAt, pressed: false);
+    Frame(ribbonAt, pressed: true);
+    Frame(ribbonAt, pressed: false);
+    Console.WriteLine($"Ribbon clicked at 60% of the window: playhead now {MidiPlayer.Seconds:F1}s");
+    Capture("05b-ribbon-click");
 
     MidiChannels.SetMuted(2, true);  // bass guitar
     MidiChannels.SetMuted(9, true);  // drums
@@ -202,7 +225,9 @@ if (midiPath != null)
     bool keysDown = false;
     bool traceWasRunning = false;
 
-    for (int frame = 0; frame < 20000 && MidiPlayer.Timer <= endOfPiece; frame++)
+    /* The playback runs on a wall clock while this loop runs as fast as it can draw, so the budget
+       is only a backstop against a piece that never finishes — not a limit on how long one is. */
+    for (int frame = 0; frame < 400000 && MidiPlayer.Timer <= endOfPiece; frame++)
     {
         Frame();
 
@@ -260,6 +285,100 @@ if (midiPath != null)
     Console.WriteLine($"  expected positions: {string.Join(", ", expectedPositions)}");
     Console.WriteLine($"  stopped at:         {string.Join(", ", seenPositions.Select(p => p.ToString("F1")))}");
     Console.WriteLine($"  missed positions: {(missed.Count == 0 ? "none" : string.Join(", ", missed))}");
+
+    /* ---- session summary ----
+       Made up, not played: the screen is about the shape of a run, and a synthetic run with a few
+       ragged bars and a gap exercises every state the chart can be in. */
+    int summaryBars = Math.Max(1, MidiFileData.BeatTimes.Count / BeatGrid.BeatsPerBar);
+    var summaryRun = new RunRecord { StartedUtc = DateTime.UtcNow, Seconds = 640 };
+
+    for (int bar = 1; bar <= summaryBars; bar++)
+    {
+        if (bar % 9 == 4)
+        {
+            continue; // a bar the player never reached
+        }
+
+        int barWrong = bar % 7 == 3 ? 4 + bar % 3 : bar % 5 == 0 ? 1 : 0;
+        int barCorrect = 8 - Math.Min(4, barWrong);
+        summaryRun.Bars.Add(new RunTally { Index = bar, Correct = barCorrect, Wrong = barWrong });
+        summaryRun.Correct += barCorrect;
+        summaryRun.Wrong += barWrong;
+    }
+
+    for (int section = 1; section <= MidiFileData.SectionTimes.Count + 1; section++)
+    {
+        int sectionWrong = section % 2 == 0 ? 12 : 1;
+        summaryRun.Sections.Add(new RunTally { Index = section, Correct = 120 - sectionWrong, Wrong = sectionWrong });
+    }
+
+    Openthesia.Ui.Windows.SessionSummaryWindow.Show(MidiFileData.FilePath, summaryRun);
+    Capture("08-session-summary");
+
+    // ---- the section ribbon and the drill strip, over the practice screen ----
+    SectionGrades.LoadFrom([summaryRun]);
+    DrillQueue.Set(WeakSpots.From(summaryRun, MidiFileData.BeatTimes,
+        MidiFileData.MidiFile.GetDuration<MetricTimeSpan>().TotalSeconds));
+    WindowsManager.SetWindow(Windows.MidiPlayback);
+    Capture("09-drill");
+}
+
+/* The home screen is a view over the score book, so it needs one. Writing runs would land in the
+   real Scores.json, so this only runs when RC_SEED_HISTORY says HOME has been pointed somewhere
+   throwaway for the purpose. */
+if (Environment.GetEnvironmentVariable("RC_SEED_HISTORY") == "1")
+{
+    var seededAt = DateTime.UtcNow;
+
+    void SeedRun(string piece, int daysAgo, int correct, int wrong, int minutes, params (int Bar, int Wrong)[] bars)
+    {
+        var run = new RunRecord
+        {
+            StartedUtc = seededAt.AddDays(-daysAgo),
+            Seconds = minutes * 60,
+            Correct = correct,
+            Wrong = wrong,
+        };
+
+        foreach (var (bar, barWrong) in bars)
+        {
+            run.Bars.Add(new RunTally { Index = bar, Correct = 10 - barWrong, Wrong = barWrong });
+        }
+
+        for (int section = 1; section <= 4; section++)
+        {
+            int sectionWrong = section == 2 ? 14 : 2;
+            run.Sections.Add(new RunTally { Index = section, Correct = 120 - sectionWrong, Wrong = sectionWrong });
+        }
+
+        Openthesia.Settings.ScoreBook.RecordRun(piece, run);
+    }
+
+    // The piece that was loaded, so the library shows a real row with a real record against it.
+    string sorrow = MidiFileData.FilePath is { Length: > 0 } loaded
+        ? loaded
+        : "/Users/piano/Naruto - Sadness and Sorrow.mid";
+    const string golden = "/Users/piano/Love Story x Golden Brown.mid";
+
+    SeedRun(golden, 4, 700, 180, 12, (5, 6), (12, 4));
+    SeedRun(sorrow, 3, 800, 120, 18, (17, 7), (10, 5), (3, 4));
+    SeedRun(sorrow, 2, 850, 90, 21, (17, 6), (24, 4));
+    SeedRun(golden, 1, 760, 140, 9, (5, 5), (30, 3));
+    SeedRun(sorrow, 0, 900, 60, 14, (17, 5), (10, 3), (24, 2), (33, 2));
+
+    WindowsManager.SetWindow(Windows.Home);
+    Capture("10-home-dashboard");
+
+    WindowsManager.SetWindow(Windows.MidiBrowser);
+
+    // Click the first row so the detail column has something to show.
+    var rowAt = new Vector2(600, 178);
+    Frame(rowAt, pressed: false);
+    Frame(rowAt, pressed: true);
+    Frame(rowAt, pressed: true);
+    Frame(rowAt, pressed: false);
+
+    Capture("11-library");
 }
 
 

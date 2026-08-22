@@ -36,23 +36,37 @@ public static class ImGuiTheme
         /* ImGui's default disabled text sits near 2.5:1 against this background, below the 4.5:1
            WCAG AA asks for. Secondary text carries file paths and note counts, so it has to be
            readable rather than merely present. */
-        Style.Colors[(int)ImGuiCol.TextDisabled] = HtmlToVec4("#9BA7B8");
-        Style.Colors[(int)ImGuiCol.MenuBarBg] = HtmlToVec4("#1F2937");
-        Style.Colors[(int)ImGuiCol.WindowBg] = ThemeManager.MainBgCol;
-        Style.Colors[(int)ImGuiCol.Button] = Button;
-        Style.Colors[(int)ImGuiCol.ButtonHovered] = ButtonHovered;
-        Style.Colors[(int)ImGuiCol.ButtonActive] = ButtonActive;
-        Style.Colors[(int)ImGuiCol.TitleBgActive] = new Vector4(1, 0, 0, 1);
-        Style.Colors[(int)ImGuiCol.FrameBg] = new Vector4(0.29f, 0.29f, 0.29f, .9f);
-        Style.Colors[(int)ImGuiCol.FrameBgHovered] = new Vector4(0.29f, 0.29f, 0.29f, .9f) * 1.2f;
-        Style.Colors[(int)ImGuiCol.FrameBgActive] = new Vector4(0.29f, 0.29f, 0.29f, .9f) * 1.5f;
-        Style.Colors[(int)ImGuiCol.HeaderHovered] = new Vector4(0.29f, 0.29f, 0.29f, .9f);
-        Style.Colors[(int)ImGuiCol.PopupBg] = HtmlToVec4("#1F1F21");
-        Style.Colors[(int)ImGuiCol.TableRowBg] = HtmlToVec4("#1F1F21");
-        Style.Colors[(int)ImGuiCol.TableRowBgAlt] = HtmlToVec4("#1F1F21");
-        Style.PopupRounding = 5;
+        Style.Colors[(int)ImGuiCol.TextDisabled] = HtmlToVec4("#8A93A1");
+        Style.Colors[(int)ImGuiCol.MenuBarBg] = HtmlToVec4("#101217");
+        Style.Colors[(int)ImGuiCol.WindowBg] = HtmlToVec4("#0A0B0D");
+        Style.Colors[(int)ImGuiCol.ChildBg] = Vector4.Zero;
+        Style.Colors[(int)ImGuiCol.Border] = new Vector4(1, 1, 1, 0.07f);
+        Style.Colors[(int)ImGuiCol.Button] = new Vector4(1, 1, 1, 0.06f);
+        Style.Colors[(int)ImGuiCol.ButtonHovered] = new Vector4(1, 1, 1, 0.11f);
+        Style.Colors[(int)ImGuiCol.ButtonActive] = new Vector4(1, 1, 1, 0.16f);
+        Style.Colors[(int)ImGuiCol.TitleBgActive] = HtmlToVec4("#14171C");
+        Style.Colors[(int)ImGuiCol.FrameBg] = new Vector4(1, 1, 1, 0.06f);
+        Style.Colors[(int)ImGuiCol.FrameBgHovered] = new Vector4(1, 1, 1, 0.1f);
+        Style.Colors[(int)ImGuiCol.FrameBgActive] = new Vector4(1, 1, 1, 0.14f);
+        Style.Colors[(int)ImGuiCol.Header] = new Vector4(1, 1, 1, 0.08f);
+        Style.Colors[(int)ImGuiCol.HeaderHovered] = new Vector4(1, 1, 1, 0.11f);
+        Style.Colors[(int)ImGuiCol.HeaderActive] = new Vector4(1, 1, 1, 0.14f);
+        Style.Colors[(int)ImGuiCol.CheckMark] = HtmlToVec4("#15CB44");
+        Style.Colors[(int)ImGuiCol.SliderGrab] = HtmlToVec4("#E8EBF0");
+        Style.Colors[(int)ImGuiCol.SliderGrabActive] = HtmlToVec4("#FFFFFF");
+        Style.Colors[(int)ImGuiCol.Separator] = new Vector4(1, 1, 1, 0.07f);
+        Style.Colors[(int)ImGuiCol.PopupBg] = HtmlToVec4("#14171C");
+        Style.Colors[(int)ImGuiCol.TableRowBg] = HtmlToVec4("#0F1216");
+        Style.Colors[(int)ImGuiCol.TableRowBgAlt] = HtmlToVec4("#14171C");
+        Style.Colors[(int)ImGuiCol.ScrollbarBg] = Vector4.Zero;
+        Style.Colors[(int)ImGuiCol.ScrollbarGrab] = new Vector4(1, 1, 1, 0.12f);
+        Style.Colors[(int)ImGuiCol.ScrollbarGrabHovered] = new Vector4(1, 1, 1, 0.18f);
+        Style.FrameRounding = 9;
+        Style.PopupRounding = 10;
+        Style.GrabRounding = 8;
         Style.CellPadding = new(10);
-        Style.ScrollbarRounding = 0;
+        Style.ScrollbarRounding = 6;
+        Style.ScrollbarSize = 10;
     }
 
     public static void PushButton(Vector4 col, Vector4 hCol, Vector4 aCol)

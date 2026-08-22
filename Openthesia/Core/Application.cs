@@ -1,4 +1,6 @@
-﻿using Openthesia.Core.Midi;
+﻿using ImGuiNET;
+using Openthesia.Core.Midi;
+using Openthesia.Enums;
 using Openthesia.Ui.Windows;
 
 namespace Openthesia.Core;
@@ -28,12 +30,14 @@ public class Application
         ModeSelectionWindow modeSelectionWindow = new();
         MidiPlaybackWindow midiPlaybackWindow = new();
         PlayModeWindow playModeWindow = new();
+        SessionSummaryWindow sessionSummaryWindow = new();
         SettingsWindow settingsWindow = new();
         _imguiWindows.Add(homeWindow);
         _imguiWindows.Add(midiBrowserWindow);
         _imguiWindows.Add(modeSelectionWindow);
         _imguiWindows.Add(midiPlaybackWindow);
         _imguiWindows.Add(playModeWindow);
+        _imguiWindows.Add(sessionSummaryWindow);
         _imguiWindows.Add(settingsWindow);
     }
 
@@ -48,12 +52,41 @@ public class Application
            the state once here keeps a single frame consistent with itself. */
         IOHandle.CaptureKeyboard();
 
+        HandleGlobalShortcuts();
+
         foreach (ImGuiWindow window in GetWindows())
         {
             if (window.Active())
                 window.RenderWindow();
         }
         ImGuiController.UpdateMouseCursor();
+    }
+
+    /// <summary>
+    /// The shortcuts the platform expects of any window, wherever the app is. SDL hands these keys
+    /// to the app rather than acting on them, so quit and preferences have to be answered here.
+    /// </summary>
+    private void HandleGlobalShortcuts()
+    {
+        bool command = OperatingSystem.IsMacOS()
+            ? ImGui.IsKeyDown(ImGuiKey.ModSuper)
+            : ImGui.IsKeyDown(ImGuiKey.ModCtrl);
+
+        if (!command)
+        {
+            return;
+        }
+
+        if (ImGui.IsKeyPressed(ImGuiKey.Q, false))
+        {
+            Quit();
+            return;
+        }
+
+        if (ImGui.IsKeyPressed(ImGuiKey.Comma, false))
+        {
+            WindowsManager.SetWindow(Windows.Settings);
+        }
     }
 
     public bool IsRunning()
