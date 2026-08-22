@@ -13,7 +13,7 @@ public static class HandSplitter
     private const float MinimumMeanPitchGap = 4f;
 
     /// <summary>Widest interval one hand is asked to cover, an octave plus a major second.</summary>
-    private const int MaxHandSpan = 14;
+    public const int MaxHandSpan = 14;
 
     /// <summary>
     /// Smallest gap inside a chord that can be two voices rather than one hand's harmony. Thirds,

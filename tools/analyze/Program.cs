@@ -26,6 +26,16 @@ foreach (var group in tracked.GroupBy(e => e.trackIndex).OrderBy(g => g.Key))
         $"range {notes.Min(n => (int)n.NoteNumber)}-{notes.Max(n => (int)n.NoteNumber)}  mean {notes.Average(n => (int)n.NoteNumber):F1}");
 }
 
+/* The app shortens a hold no two hands can keep as it loads the file, so every number below is
+   measured against what it actually draws. */
+Console.WriteLine();
+Console.WriteLine($"Pedal-baked holds shortened: {Openthesia.Core.Midi.PedalHolds.Trim(tracked.Select(e => e.note).ToList(), tempoMap)}");
+
+{
+    var lengths = tracked.Select(e => e.note.LengthAs<MetricTimeSpan>(tempoMap).TotalSeconds).OrderBy(s => s).ToList();
+    Console.WriteLine($"  shortest note now {lengths[0]:F3}s, under 0.15s: {lengths.Count(s => s < 0.15)}");
+}
+
 // --- the piano track on its own, which is what the user practises ---
 int pianoTrack = tracked.GroupBy(e => e.trackIndex)
     .OrderByDescending(g => g.Count()).First().Key;
@@ -134,6 +144,20 @@ foreach (var onset in onsetGroups)
     lastHand[onset.Key] = onset.IsRight;
 }
 Console.WriteLine($"  total: {flips} of {onsetGroups.Count} onsets change the hand of a figure played before");
+
+if (args.Length >= 3 && double.TryParse(args[1], out double fromSeconds) && double.TryParse(args[2], out double toSeconds))
+{
+    Console.WriteLine();
+    Console.WriteLine($"Onsets between {fromSeconds}s and {toSeconds}s, hand by hand:");
+    foreach (var group in piano.Select((n, i) => (Note: n, IsRight: hands[i])).GroupBy(x => x.Note.Time).OrderBy(g => g.Key))
+    {
+        double at = TimeConverter.ConvertTo<MetricTimeSpan>(group.Key, tempoMap).TotalSeconds;
+        if (at < fromSeconds || at > toSeconds) continue;
+        string leftNotes = string.Join(",", group.Where(x => !x.IsRight).Select(x => (int)x.Note.NoteNumber).OrderBy(p => p));
+        string rightNotes = string.Join(",", group.Where(x => x.IsRight).Select(x => (int)x.Note.NoteNumber).OrderBy(p => p));
+        Console.WriteLine($"  {at,7:F3}s  L [{leftNotes,-22}]  R [{rightNotes,-22}]");
+    }
+}
 
 Console.WriteLine();
 Console.WriteLine("First 16 onsets as the app colours them:");

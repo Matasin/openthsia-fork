@@ -39,6 +39,7 @@ public static class MidiFileHandler
 
         MidiFileData.Notes = tracked.Select(entry => entry.note).ToList();
         MidiFileData.NoteTracks = tracked.Select(entry => entry.trackIndex).ToList();
+        PedalHolds.Trim(MidiFileData.Notes, MidiFileData.TempoMap);
         MidiChannels.Analyze(midiFile, MidiFileData.Notes);
 
         var practicePart = MidiFileData.Notes
