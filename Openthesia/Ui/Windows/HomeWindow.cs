@@ -350,14 +350,14 @@ public class HomeWindow : ImGuiWindow
 
         using (AutoFont figure = new(FontController.GetFontOfSize(64)))
         {
-            Cards.Text(new Vector2(origin.X + padding.X, origin.Y + U(38)), $"{_minutesToday:0}",
+            Cards.Text(new Vector2(origin.X + padding.X, origin.Y + U(38)), $"{ScreenText.MinutesShown(_minutesToday)}",
                 met ? Palette.Clean : Palette.Text);
         }
 
         float figureWidth;
         using (AutoFont figure = new(FontController.GetFontOfSize(64)))
         {
-            figureWidth = ImGui.CalcTextSize($"{_minutesToday:0}").X;
+            figureWidth = ImGui.CalcTextSize($"{ScreenText.MinutesShown(_minutesToday)}").X;
         }
 
         using (AutoFont unit = new(FontController.GetFontOfSize(20)))
@@ -371,7 +371,7 @@ public class HomeWindow : ImGuiWindow
 
         using (AutoFont body = new(FontController.GetFontOfSize(15)))
         {
-            double left = Math.Max(0, goal - _minutesToday);
+            int left = Math.Max(1, goal - ScreenText.MinutesShown(_minutesToday));
             Cards.Text(new Vector2(origin.X + padding.X, origin.Y + U(142)),
                 met ? "Today's goal is met." : $"{left:0} minutes to hit today's goal.", Palette.Secondary);
         }
@@ -461,7 +461,7 @@ public class HomeWindow : ImGuiWindow
         using (AutoFont body = new(FontController.GetFontOfSize(15)))
         {
             Cards.Text(origin + padding + new Vector2(labelWidth + U(14), -U(2)),
-                $"in {Trim(piece.Name, size.X * 0.4f)}  ·  drilling runs a stretch on a loop with a count-in.",
+                ScreenText.WeakSpotsIntro(Trim(piece.Name, size.X * 0.4f)),
                 Palette.Tertiary);
 
             string drill = $"{FontAwesome6.Repeat}  Drill all {_weakSpots.Count}";
