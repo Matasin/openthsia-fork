@@ -1,0 +1,196 @@
+using Openthesia.Core.Midi;
+using Openthesia.Ui.Helpers;
+using System.Globalization;
+using Xunit;
+
+namespace Openthesia.Tests;
+
+/// <summary>The readable rules behind Home, Library, Piece setup and the session summary.</summary>
+public class BrowseScreensTests
+{
+    [Fact]
+    public void Micro_labels_are_at_least_twelve_pixels_with_tight_tracking()
+    {
+        Assert.True(LabelStyle.Size >= 12);
+        Assert.True(LabelStyle.SmallSize >= 11);
+        Assert.True(LabelStyle.TrackingEm <= 0.09f, "about 1px at 12px, not the old 0.16em");
+    }
+
+    [Theory]
+    [InlineData("Canvas")]
+    [InlineData("Rail")]
+    [InlineData("Panel")]
+    [InlineData("Inset")]
+    public void Label_colour_reads_at_four_and_a_half_to_one_on_every_surface(string surface)
+    {
+        var background = surface switch
+        {
+            "Canvas" => Palette.Canvas,
+            "Rail" => Palette.Rail,
+            "Panel" => Palette.Panel,
+            _ => Palette.Inset,
+        };
+
+        Assert.True(Palette.Contrast(Palette.Label, background) >= 4.5f);
+        Assert.True(Palette.Contrast(Palette.Warning, background) >= 4.5f);
+    }
+
+    [Fact]
+    public void Contrast_of_white_on_black_is_twenty_one()
+    {
+        Assert.Equal(21f, Palette.Contrast(new(1, 1, 1, 1), new(0, 0, 0, 1)), precision: 2);
+    }
+
+    [Fact]
+    public void A_rough_section_is_a_warning_not_the_left_hand_colour()
+    {
+        Assert.Equal(Palette.Warning, Cards.GradeColor(0.5f));
+        Assert.NotEqual(Palette.Rough, Cards.GradeColor(0.5f));
+        Assert.Equal(Palette.Clean, Cards.GradeColor(1f));
+    }
+
+    [Fact]
+    public void Library_states_keep_crimson_for_the_left_hand()
+    {
+        Assert.Equal(("Not started", Palette.Tertiary), PieceState.Of(null));
+        Assert.Equal(("In progress", Palette.Warning), PieceState.Of(0.6f));
+        Assert.Equal(("Nearly there", Palette.Clean), PieceState.Of(0.97f));
+    }
+
+    [Theory]
+    [InlineData(1f, "100%")]
+    [InlineData(0.5f, "50%")]
+    [InlineData(0.75f, "75%")]
+    public void Tempo_reads_as_a_percentage_in_any_culture(float speed, string expected)
+    {
+        var before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("pl-PL");
+        try
+        {
+            Assert.Equal(expected, ScreenText.Tempo(speed));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
+    }
+
+    [Theory]
+    [InlineData(1f, 0.05f, 1f)]
+    [InlineData(0.52f, -0.05f, 0.5f)]
+    [InlineData(0.8f, 0.05f, 0.85f)]
+    public void Tempo_steps_by_five_percent_inside_the_range(float speed, float step, float expected)
+    {
+        Assert.Equal(expected, ScreenText.StepTempo(speed, step, 0.5f, 1f), precision: 3);
+    }
+
+    [Fact]
+    public void Week_days_use_two_letters_so_the_two_s_and_t_differ()
+    {
+        var sunday = new DateTime(2026, 11, 29);
+        var days = Enumerable.Range(0, 7).Select(day => ScreenText.DayShort(sunday.AddDays(day)));
+
+        Assert.Equal(["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"], days);
+    }
+
+    [Theory]
+    [InlineData(11, 20, "9 min to go")]
+    [InlineData(19.2, 20, "1 min to go")]
+    [InlineData(20, 20, "Goal met.")]
+    public void The_goal_line_gives_a_number_to_act_on(double minutes, int goal, string expected)
+    {
+        Assert.Equal(expected, ScreenText.GoalLine(minutes, goal));
+    }
+
+    [Theory]
+    [InlineData(0, 20, "Starts at 20 min")]
+    [InlineData(1, 20, "1 day")]
+    [InlineData(5, 20, "5 days")]
+    public void A_zero_streak_says_how_it_starts(int streak, int goal, string expected)
+    {
+        Assert.Equal(expected, ScreenText.StreakLine(streak, goal));
+    }
+
+    [Theory]
+    [InlineData(0, "Nothing went into the weak-spot queue.")]
+    [InlineData(1, "1 stretch queued for drilling.")]
+    [InlineData(4, "4 stretches queued for drilling.")]
+    public void The_queue_line_counts_what_the_list_shows(int count, string expected)
+    {
+        Assert.Equal(expected, ScreenText.QueueLine(count));
+    }
+
+    [Theory]
+    [InlineData(true, true, HandChoice.Both)]
+    [InlineData(true, false, HandChoice.Left)]
+    [InlineData(false, true, HandChoice.Right)]
+    [InlineData(false, false, HandChoice.None)]
+    public void Hands_read_as_one_choice(bool left, bool right, HandChoice expected)
+    {
+        Assert.Equal(expected, HandChoices.From(left, right));
+    }
+
+    [Theory]
+    [InlineData(HandChoice.Both, true, true)]
+    [InlineData(HandChoice.Left, true, false)]
+    [InlineData(HandChoice.Right, false, true)]
+    public void A_hand_choice_sets_both_toggles(HandChoice choice, bool left, bool right)
+    {
+        Assert.Equal((left, right), HandChoices.Apply(choice));
+    }
+
+    [Fact]
+    public void The_start_summary_says_where_how_fast_and_which_hands()
+    {
+        Assert.Equal("From bar 1 · 100% · both hands", ScreenText.StartSummary(1, 1f, HandChoice.Both));
+        Assert.Equal("From bar 17 · 60% · left hand", ScreenText.StartSummary(17, 0.6f, HandChoice.Left));
+        Assert.Equal("From bar 3 · 75% · no hands", ScreenText.StartSummary(3, 0.75f, HandChoice.None));
+    }
+
+    [Fact]
+    public void A_bar_number_comes_from_the_beat_grid()
+    {
+        double[] beats = Enumerable.Range(0, 64).Select(beat => beat * 0.5).ToArray();
+
+        Assert.Equal(1, ScreenText.BarAt(0, beats));
+        Assert.Equal(2, ScreenText.BarAt(2.0, beats));
+        Assert.Equal(5, ScreenText.BarAt(8.4, beats));
+        Assert.Equal(1, ScreenText.BarAt(3, []));
+    }
+
+    [Theory]
+    [InlineData("/Users/me/Music/midi", "midi")]
+    [InlineData("/Users/me/Music/midi/", "midi")]
+    [InlineData("/", "/")]
+    public void A_folder_shows_its_own_name(string path, string expected)
+    {
+        Assert.Equal(expected, ScreenText.FolderName(path));
+    }
+
+    [Fact]
+    public void Words_wrap_at_the_width_and_never_lose_a_word()
+    {
+        static float Measure(string text) => text.Length;
+
+        var lines = TextWrap.Lines("one two three four five", 9, Measure);
+
+        Assert.Equal(["one two", "three", "four five"], lines);
+    }
+
+    [Fact]
+    public void A_word_longer_than_the_line_still_gets_its_own_line()
+    {
+        var lines = TextWrap.Lines("a extraordinarily b", 5, text => text.Length);
+
+        Assert.Equal(["a", "extraordinarily", "b"], lines);
+    }
+
+    [Theory]
+    [InlineData(390, 300, 280, 868, true)]
+    [InlineData(390, 300, 280, 1328, false)]
+    public void Tempo_and_hands_drop_to_a_second_row_when_the_chips_would_touch_them(
+        float chips, float tempo, float hands, float available, bool expected)
+    {
+        Assert.Equal(expected, RowLayout.ShouldStack(available, 24, chips, tempo, hands));
+    }
+}

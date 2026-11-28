@@ -38,7 +38,7 @@ public static class Cards
     public static void Label(Vector2 position, string text)
     {
         using AutoFont label = new(FontController.Label);
-        ImGui.GetWindowDrawList().AddText(position, Palette.U32(Palette.Tertiary), text.ToUpperInvariant());
+        ImGui.GetWindowDrawList().AddText(position, Palette.U32(Palette.Label), text.ToUpperInvariant());
     }
 
     public static void Text(Vector2 position, string text, Vector4 color) =>
@@ -80,7 +80,7 @@ public static class Cards
     /// <summary>The colour a stretch of music is drawn in, given how it last went.</summary>
     public static Vector4 GradeColor(float? accuracy) => accuracy is not { } graded
         ? Palette.Unplayed
-        : PracticeGrade.IsClean(graded) ? Palette.Clean : Palette.Rough;
+        : PracticeGrade.IsClean(graded) ? Palette.Clean : Palette.Warning;
 
     /// <summary>
     /// A piece's sections as one strip, so how far in it is and where the rough parts are read at a

@@ -121,8 +121,8 @@ public class ImGuiController : IDisposable
             FontController.MonoFonts.Add(fonts.AddFontFromMemoryTTF(mono, monoFont.Length, size * dpiScaleFactor));
         }
 
-        FontController.Label = TrackedMono(fonts, mono, monoFont.Length, 11, dpiScaleFactor);
-        FontController.LabelSmall = TrackedMono(fonts, mono, monoFont.Length, 10, dpiScaleFactor);
+        FontController.Label = TrackedMono(fonts, mono, monoFont.Length, LabelStyle.Size, dpiScaleFactor);
+        FontController.LabelSmall = TrackedMono(fonts, mono, monoFont.Length, LabelStyle.SmallSize, dpiScaleFactor);
 
         pinnedUi.Free();
         pinnedMono.Free();
@@ -141,8 +141,7 @@ public class ImGuiController : IDisposable
         config.OversampleV = 1;
         config.PixelSnapH = true;
 
-        // 0.16em, the tracking the design sets its labels at.
-        config.GlyphExtraSpacing = new Vector2(size * 0.16f * dpiScaleFactor, 0);
+        config.GlyphExtraSpacing = new Vector2(size * LabelStyle.TrackingEm * dpiScaleFactor, 0);
 
         return fonts.AddFontFromMemoryTTF(data, length, size * dpiScaleFactor, config);
     }

@@ -1,0 +1,141 @@
+using Openthesia.Core.Midi;
+using System.Globalization;
+
+namespace Openthesia.Ui.Helpers;
+
+/// <summary>The copy the browse screens build from figures, kept apart so it can be checked.</summary>
+public static class ScreenText
+{
+    private static readonly string[] _dayShort = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+
+    /// <summary>Playback speed as a percentage. A comma decimal read as a different number.</summary>
+    public static string Tempo(float speed) =>
+        string.Create(CultureInfo.InvariantCulture, $"{MathF.Round(speed * 100):0}%");
+
+    /// <summary>One tempo button press, kept inside the slider's range.</summary>
+    public static float StepTempo(float speed, float step, float minimum, float maximum) =>
+        Math.Clamp(MathF.Round((speed + step) * 100) / 100, minimum, maximum);
+
+    public static string DayShort(DateTime date) => _dayShort[(int)date.DayOfWeek];
+
+    public static string GoalLine(double minutes, int goal) => minutes >= goal
+        ? "Goal met."
+        : $"{Math.Max(1, (int)Math.Ceiling(goal - minutes))} min to go";
+
+    public static string StreakLine(int streakDays, int goal) => streakDays switch
+    {
+        <= 0 => $"Starts at {goal} min",
+        1 => "1 day",
+        _ => $"{streakDays} days",
+    };
+
+    public static string QueueLine(int count) => count switch
+    {
+        0 => "Nothing went into the weak-spot queue.",
+        1 => "1 stretch queued for drilling.",
+        _ => $"{count} stretches queued for drilling.",
+    };
+
+    public static string Hands(HandChoice choice) => choice switch
+    {
+        HandChoice.Both => "both hands",
+        HandChoice.Left => "left hand",
+        HandChoice.Right => "right hand",
+        _ => "no hands",
+    };
+
+    public static string StartSummary(int bar, float tempo, HandChoice hands) =>
+        $"From bar {bar} · {Tempo(tempo)} · {Hands(hands)}";
+
+    /// <summary>The bar a moment falls in, counted from 1. Without a beat grid everything is bar 1.</summary>
+    public static int BarAt(double seconds, IReadOnlyList<double> beatTimes) => beatTimes.Count == 0
+        ? 1
+        : BeatGrid.IndexAt(beatTimes, seconds) / BeatGrid.BeatsPerBar + 1;
+
+    /// <summary>The last part of a folder path: the one part that tells two folders apart.</summary>
+    public static string FolderName(string path)
+    {
+        string trimmed = path.TrimEnd('/', '\\');
+        if (trimmed.Length == 0)
+        {
+            return path;
+        }
+
+        string name = Path.GetFileName(trimmed);
+        return name.Length == 0 ? trimmed : name;
+    }
+}
+
+public enum HandChoice { Both, Left, Right, None }
+
+/// <summary>The two hand toggles read as one choice, the way the piece setup offers them.</summary>
+public static class HandChoices
+{
+    public static HandChoice From(bool left, bool right) => (left, right) switch
+    {
+        (true, true) => HandChoice.Both,
+        (true, false) => HandChoice.Left,
+        (false, true) => HandChoice.Right,
+        _ => HandChoice.None,
+    };
+
+    public static (bool Left, bool Right) Apply(HandChoice choice) => choice switch
+    {
+        HandChoice.Left => (true, false),
+        HandChoice.Right => (false, true),
+        HandChoice.None => (false, false),
+        _ => (true, true),
+    };
+}
+
+/// <summary>Where a piece stands in the library, from its best run.</summary>
+public static class PieceState
+{
+    public static (string Text, System.Numerics.Vector4 Color) Of(float? bestAccuracy) => bestAccuracy switch
+    {
+        null => ("Not started", Palette.Tertiary),
+        { } best when PracticeGrade.IsClean(best) => ("Nearly there", Palette.Clean),
+        _ => ("In progress", Palette.Warning),
+    };
+}
+
+/// <summary>Word wrapping with the measuring passed in, so the line breaks can be tested without a font.</summary>
+public static class TextWrap
+{
+    public static IReadOnlyList<string> Lines(string text, float width, Func<string, float> measure)
+    {
+        var lines = new List<string>();
+        var line = string.Empty;
+
+        foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = line.Length == 0 ? word : $"{line} {word}";
+            if (line.Length > 0 && measure(candidate) > width)
+            {
+                lines.Add(line);
+                line = word;
+                continue;
+            }
+
+            line = candidate;
+        }
+
+        if (line.Length > 0)
+        {
+            lines.Add(line);
+        }
+
+        return lines;
+    }
+}
+
+/// <summary>Row placement for groups of controls that share one line when there is room.</summary>
+public static class RowLayout
+{
+    /// <summary>
+    /// Whether the right-hand groups need a row of their own: they do when the chips on the left,
+    /// a gap, and both groups do not fit in the width.
+    /// </summary>
+    public static bool ShouldStack(float available, float gap, float leftWidth, params float[] rightWidths) =>
+        leftWidth + rightWidths.Sum() + gap * rightWidths.Length > available;
+}

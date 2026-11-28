@@ -40,5 +40,34 @@ public static class Palette
     /// </summary>
     public static readonly Vector4 RoughText = ImGuiTheme.HtmlToVec4("#FF4D77");
 
+    /// <summary>
+    /// The small caps labels. #9AA1AB clears 4.5:1 on every surface here; the labels name the figures
+    /// they sit over, and are read from the piano bench.
+    /// </summary>
+    public static readonly Vector4 Label = ImGuiTheme.HtmlToVec4("#9AA1AB");
+
+    /// <summary>
+    /// Rough, in progress, still to fix. Crimson is the left hand, so a warning cannot be crimson too.
+    /// </summary>
+    public static readonly Vector4 Warning = ImGuiTheme.HtmlToVec4("#F0A030");
+
+    /// <summary>The selected row in a list: a green tint dark enough to keep white type on it.</summary>
+    public static readonly Vector4 Selected = ImGuiTheme.HtmlToVec4("#16271D");
+
     public static uint U32(Vector4 color) => ImGui.GetColorU32(color);
+
+    /// <summary>WCAG contrast ratio of two opaque colours, 1 to 21.</summary>
+    public static float Contrast(Vector4 a, Vector4 b)
+    {
+        float lighter = MathF.Max(Luminance(a), Luminance(b));
+        float darker = MathF.Min(Luminance(a), Luminance(b));
+        return (lighter + 0.05f) / (darker + 0.05f);
+    }
+
+    private static float Luminance(Vector4 color) =>
+        0.2126f * Linear(color.X) + 0.7152f * Linear(color.Y) + 0.0722f * Linear(color.Z);
+
+    private static float Linear(float channel) => channel <= 0.04045f
+        ? channel / 12.92f
+        : MathF.Pow((channel + 0.055f) / 1.055f, 2.4f);
 }
