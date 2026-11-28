@@ -1,4 +1,5 @@
-﻿using System.Xml.Serialization;
+using Melanchall.DryWetMidi.Core;
+using System.Xml.Serialization;
 using Openthesia.Core.Platform;
 
 namespace Openthesia.Core.Midi;
@@ -36,15 +37,25 @@ public static class MidiEditing
     public static void GenerateAutoFingerings()
     {
         EnsureFingers();
+
+        // Backing parts are not played by either hand; fingering them would drag the hands' chains apart.
+        var isNotPlayed = MidiFileData.Notes
+            .Select((note, index) => MidiFileData.IsAssisted(index) || !MidiChannels.IsPractice(note.Channel))
+            .ToList();
+        int ticksPerQuarterNote = MidiFileData.MidiFile.TimeDivision is TicksPerQuarterNoteTimeDivision division
+            ? division.TicksPerQuarterNote
+            : 0;
         LeftRightData.S_AutoFingers = FingeringAssignments.Assign(MidiFileData.Notes,
-            LeftRightData.S_IsRightNote, MidiFileData.IsAssistedNote);
+            LeftRightData.S_IsRightNote, isNotPlayed, ticksPerQuarterNote);
+        LeftRightData.S_AutoFingersVersion = FingeringAssignments.Version;
     }
 
     /// <summary>Supplies suggestions as soon as a piece opens, without replacing saved suggestions.</summary>
     public static void EnsureAutoFingerings()
     {
         EnsureFingers();
-        if (LeftRightData.S_AutoFingers.Any(finger => finger > 0))
+        if (LeftRightData.S_AutoFingersVersion == FingeringAssignments.Version &&
+            LeftRightData.S_AutoFingers.Any(finger => finger > 0))
         {
             return;
         }
@@ -79,6 +90,7 @@ public static class MidiEditing
         {
             LeftRightData.S_Fingers = Enumerable.Repeat(0, MidiFileData.Notes.Count).ToList();
             LeftRightData.S_AutoFingers = Enumerable.Repeat(0, MidiFileData.Notes.Count).ToList();
+            LeftRightData.S_AutoFingersVersion = 0;
             return;
         }
 
@@ -110,6 +122,7 @@ public static class MidiEditing
                 if (leftRightData.AutoFingers.Count == MidiFileData.Notes.Count)
                 {
                     LeftRightData.S_AutoFingers = leftRightData.AutoFingers;
+                    LeftRightData.S_AutoFingersVersion = leftRightData.AutoFingersVersion;
                 }
                 else
                 {
@@ -131,7 +144,8 @@ public static class MidiEditing
         {
             IsRightNote = LeftRightData.S_IsRightNote,
             Fingers = LeftRightData.S_Fingers,
-            AutoFingers = LeftRightData.S_AutoFingers
+            AutoFingers = LeftRightData.S_AutoFingers,
+            AutoFingersVersion = LeftRightData.S_AutoFingersVersion
         };
 
         try

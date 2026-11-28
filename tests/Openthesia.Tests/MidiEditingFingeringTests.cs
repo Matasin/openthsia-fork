@@ -8,6 +8,9 @@ namespace Openthesia.Tests;
 [Collection(MidiFileDataCollection.Name)]
 public class MidiEditingFingeringTests
 {
+    private const int PianoChannel = 0;
+    private const int BackingChannel = 1;
+
     [Fact]
     public void Uses_generated_fingers_when_no_manual_override_exists()
     {
@@ -43,14 +46,67 @@ public class MidiEditingFingeringTests
         Assert.Equal([1, 2, 3], Enumerable.Range(0, MidiFileData.Notes.Count).Select(MidiEditing.GetFinger));
     }
 
-    private static void SetPiece(params int[] pitches)
+    [Fact]
+    public void Replaces_suggestions_saved_by_an_older_fingering_version()
     {
-        MidiFileData.Notes = pitches
-            .Select((pitch, index) => MidiBuilder.Note(pitch, index * MidiBuilder.TicksPerQuarterNote))
-            .Cast<Note>()
-            .ToList();
-        MidiFileData.IsAssistedNote = Enumerable.Repeat(false, pitches.Length).ToList();
-        LeftRightData.S_IsRightNote = Enumerable.Repeat(true, pitches.Length).ToList();
-        LeftRightData.S_Fingers = Enumerable.Repeat(0, pitches.Length).ToList();
+        SetPiece(60, 62, 64);
+        LeftRightData.S_AutoFingers = [3, 3, 5];
+        LeftRightData.S_AutoFingersVersion = 0;
+
+        MidiEditing.EnsureAutoFingerings();
+
+        Assert.Equal([1, 2, 3], LeftRightData.S_AutoFingers);
+        Assert.Equal(FingeringAssignments.Version, LeftRightData.S_AutoFingersVersion);
+    }
+
+    [Fact]
+    public void Keeps_suggestions_saved_by_the_current_fingering_version()
+    {
+        SetPiece(60, 62, 64);
+        LeftRightData.S_AutoFingers = [3, 4, 5];
+        LeftRightData.S_AutoFingersVersion = FingeringAssignments.Version;
+
+        MidiEditing.EnsureAutoFingerings();
+
+        Assert.Equal([3, 4, 5], LeftRightData.S_AutoFingers);
+    }
+
+    [Fact]
+    public void Backing_notes_get_no_finger_and_do_not_change_the_piano_fingers()
+    {
+        // Children (Long) bar 2: bass and pads joined the right hand's chain and turned F5 F5 into 5 1.
+        var piano = new[] { 65, 65, 68, 67, 67 }
+            .Select((pitch, index) => MidiBuilder.Note(pitch, index * MidiBuilder.TicksPerQuarterNote, channel: PianoChannel));
+        var backing = new[] { 34, 53, 46, 51, 43 }
+            .Select((pitch, index) => MidiBuilder.Note(pitch, index * MidiBuilder.TicksPerQuarterNote, channel: BackingChannel));
+        SetNotes(piano.Concat(backing).OrderBy(note => note.Time).ThenBy(note => note.NoteNumber).ToList());
+
+        MidiEditing.GenerateAutoFingerings();
+
+        var pianoIndices = Enumerable.Range(0, MidiFileData.Notes.Count)
+            .Where(index => MidiFileData.Notes[index].Channel == PianoChannel).ToList();
+        var pianoAlone = FingeringAssignments.Assign(pianoIndices.Select(index => MidiFileData.Notes[index]).ToList(),
+            Enumerable.Repeat(true, pianoIndices.Count).ToList(), ticksPerQuarterNote: MidiBuilder.TicksPerQuarterNote);
+        Assert.Equal(pianoAlone, pianoIndices.Select(index => LeftRightData.S_AutoFingers[index]));
+        Assert.All(Enumerable.Range(0, MidiFileData.Notes.Count).Except(pianoIndices),
+            index => Assert.Equal(0, LeftRightData.S_AutoFingers[index]));
+    }
+
+    private static void SetPiece(params int[] pitches) =>
+        SetNotes(pitches
+            .Select((pitch, index) => MidiBuilder.Note(pitch, index * MidiBuilder.TicksPerQuarterNote, channel: PianoChannel))
+            .ToList());
+
+    private static void SetNotes(List<Note> notes)
+    {
+        MidiFileData.ReleaseMidiFile();
+        MidiFileData.MidiFile = MidiBuilder.FileOf(notes);
+        MidiFileData.Notes = notes;
+        MidiFileData.IsAssistedNote = Enumerable.Repeat(false, notes.Count).ToList();
+        MidiChannels.SetPractice(PianoChannel, true);
+        LeftRightData.S_IsRightNote = Enumerable.Repeat(true, notes.Count).ToList();
+        LeftRightData.S_Fingers = Enumerable.Repeat(0, notes.Count).ToList();
+        LeftRightData.S_AutoFingers = Enumerable.Repeat(0, notes.Count).ToList();
+        LeftRightData.S_AutoFingersVersion = 0;
     }
 }

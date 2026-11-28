@@ -18,6 +18,10 @@ public class LeftRightData
     [XmlIgnore]
     public static List<int> S_AutoFingers = new();
 
+    /// <summary>The <see cref="Midi.FingeringAssignments.Version"/> that produced <see cref="S_AutoFingers"/>.</summary>
+    [XmlIgnore]
+    public static int S_AutoFingersVersion;
+
     [XmlArray("IsRightNote"), XmlArrayItem(typeof(bool))]
     public List<bool> IsRightNote = new();
 
@@ -26,4 +30,8 @@ public class LeftRightData
 
     [XmlArray("AutoFingers"), XmlArrayItem(typeof(int))]
     public List<int> AutoFingers = new();
+
+    /// <summary>Missing in files saved before versions were stored, which reads as 0: out of date.</summary>
+    [XmlElement("AutoFingersVersion")]
+    public int AutoFingersVersion;
 }
