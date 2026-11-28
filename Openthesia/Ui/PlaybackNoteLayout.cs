@@ -209,12 +209,25 @@ public static class PlayScreenText
 
     public static string Tempo(double speed) => speed.ToString("0.00", CultureInfo.InvariantCulture) + "×";
 
+    /// <summary>
+    /// The piece's best so far, under this run's figure. Empty while there is no best: "first time"
+    /// stayed on after a scored run and read as if the run had not counted.
+    /// </summary>
+    public static string RunCaption(float? bestAccuracy, int attempts) =>
+        bestAccuracy is { } best
+            ? $"BEST {best * 100:0}% · {attempts} {(attempts == 1 ? "TRY" : "TRIES")}"
+            : "";
+
+    /// <summary>Runs are banked when they end, so today's minutes add the run still going.</summary>
+    public static double TodayMinutes(double bankedMinutes, double currentRunSeconds) =>
+        bankedMinutes + currentRunSeconds / 60;
+
     public static string Accuracy(int correct, int wrong)
     {
         int total = correct + wrong;
         if (total == 0)
         {
-            return "-";
+            return "no notes yet";
         }
 
         int percent = (int)Math.Round(correct * 100.0 / total);

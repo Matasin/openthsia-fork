@@ -207,7 +207,7 @@ public class PanelTextTests
     [Fact]
     public void Writes_accuracy_with_its_unit_and_total()
     {
-        Assert.Equal("-", PlayScreenText.Accuracy(0, 0));
+        Assert.Equal("no notes yet", PlayScreenText.Accuracy(0, 0));
         Assert.Equal("40% · 3 wrong of 5", PlayScreenText.Accuracy(2, 3));
         Assert.Equal("0% · 337 wrong of 337", PlayScreenText.Accuracy(0, 337));
     }
@@ -349,10 +349,60 @@ public class ContrastTests
     }
 
     [Theory]
-    [InlineData(true, true, 1f)]
-    [InlineData(false, true, 0.0392f)]
-    public void Labels_the_active_hand_toggle_readably(bool isLeft, bool isActive, float expectedRed)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Labels_both_active_hand_halves_the_same_dark_way(bool isLeft)
     {
-        Assert.Equal(expectedRed, PracticeChrome.HandLabelColor(isLeft, isActive).X, 3);
+        Assert.Equal(Openthesia.Ui.Helpers.Palette.Canvas, PracticeChrome.HandLabelColor(isLeft, true));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Labels_an_inactive_hand_half_grey(bool isLeft)
+    {
+        var grey = PracticeChrome.HandLabelColor(isLeft, false);
+        Assert.Equal(0x9A / 255f, grey.X, 2);
+        Assert.Equal(0xA0 / 255f, grey.Y, 2);
+        Assert.Equal(0xA6 / 255f, grey.Z, 2);
+    }
+}
+
+public class RunStatsTextTests
+{
+    [Fact]
+    public void Shows_the_previous_best_when_the_piece_has_one()
+    {
+        Assert.Equal("BEST 84% · 3 TRIES", PlayScreenText.RunCaption(0.84f, 3));
+        Assert.Equal("BEST 84% · 1 TRY", PlayScreenText.RunCaption(0.84f, 1));
+    }
+
+    [Fact]
+    public void Hides_the_caption_while_there_is_no_best_to_compare_with()
+    {
+        Assert.Equal("", PlayScreenText.RunCaption(null, 0));
+    }
+
+    [Fact]
+    public void Counts_the_run_in_progress_in_today()
+    {
+        Assert.Equal(12.5, PlayScreenText.TodayMinutes(10, 150), 3);
+        Assert.Equal(10, PlayScreenText.TodayMinutes(10, 0), 3);
+    }
+}
+
+public class ArrangeHintTests
+{
+    [Fact]
+    public void Says_what_ctrl_drag_does_to_the_notes()
+    {
+        var hint = Assert.Single(PracticeChrome.ArrangeHints, h => h.Keys == "Ctrl+drag");
+        Assert.Equal("set hand for many", hint.Action);
+    }
+
+    [Fact]
+    public void Draws_keycap_text_at_the_largest_small_mono_size()
+    {
+        Assert.Equal(15, PracticeChrome.KeycapFontSize);
     }
 }

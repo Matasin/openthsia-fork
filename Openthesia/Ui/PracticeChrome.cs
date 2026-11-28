@@ -318,16 +318,14 @@ public static class PracticeChrome
         }
     }
 
-    /// <summary>White on the crimson left half, near-black on the green right half, grey when off.</summary>
-    public static Vector4 HandLabelColor(bool isLeft, bool isActive)
-    {
-        if (!isActive)
-        {
-            return Palette.Secondary;
-        }
+    private static readonly Vector4 InactiveHandLabel = ImGuiTheme.HtmlToVec4("#9AA0A6");
 
-        return isLeft ? Vector4.One : Palette.Canvas;
-    }
+    /// <summary>
+    /// One style for both halves: near-black on the hand colour when on, grey on dark when off. White
+    /// "L" next to dark "R" read as two different controls.
+    /// </summary>
+    public static Vector4 HandLabelColor(bool isLeft, bool isActive) =>
+        isActive ? Palette.Canvas : InactiveHandLabel;
 
     private static void DrawHandSwitch(Vector2 origin, float width, float height)
     {
@@ -463,8 +461,9 @@ public static class PracticeChrome
 
                 drawList.AddRectFilled(min, max, Palette.U32(color * (hovered ? 1.35f : 1f)), U(3));
 
-                // The section the playhead is in is outlined, so a jump can be confirmed at a glance.
-                if (isCurrent)
+                // The section the playhead is in is outlined, so a jump can be confirmed at a glance. While a
+                // stretch repeats, its own white outline already marks where the playhead is.
+                if (isCurrent && !PracticeLoop.IsActive)
                 {
                     drawList.AddRect(min - new Vector2(U(1)), max + new Vector2(U(1)), Palette.U32(Palette.Text), U(4),
                         ImDrawFlags.None, U(1.5f));
@@ -486,13 +485,13 @@ public static class PracticeChrome
             }
         }
 
-        // The stretch on repeat (a drill or a loop), outlined so it can be seen which bars are being worked.
+        // The stretch on repeat (a drill or a loop), outlined in white: amber vanished on rough (amber) segments.
         if (PracticeLoop.IsActive)
         {
             var (loopFrom, loopTo) = PlaybackNoteLayout.SpanX(PracticeLoop.StartSeconds, PracticeLoop.EndSeconds,
                 duration, left, width);
             drawList.AddRect(new Vector2(loopFrom - U(2), barTop - U(3)), new Vector2(loopTo + U(2), barTop + bar + U(3)),
-                Palette.U32(Palette.Warning), U(4), ImDrawFlags.None, U(2));
+                Palette.U32(Vector4.One), U(4), ImDrawFlags.None, U(2));
         }
 
         float playhead = left + Math.Clamp(MidiPlayer.Seconds / duration, 0, 1) * width;
@@ -616,9 +615,7 @@ public static class PracticeChrome
 
         using (AutoFont mono = new(FontController.Mono(11)))
         {
-            string best = score == null
-                ? "FIRST TIME"
-                : $"BEST {score.BestAccuracy * 100:0}% · {score.Attempts} TRIES";
+            string best = PlayScreenText.RunCaption(score?.BestAccuracy, score?.Attempts ?? 0);
             Cards.TextRight(right, bottom - U(12), best, Palette.Tertiary);
         }
 
@@ -644,7 +641,7 @@ public static class PracticeChrome
             new Vector2(right + U(30), bottom - U(20)), Palette.U32(new Vector4(1, 1, 1, 0.09f)));
 
         int goal = CoreSettings.DailyPracticeMinutes;
-        double minutes = PracticeHistory.MinutesToday();
+        double minutes = PlayScreenText.TodayMinutes(PracticeHistory.MinutesToday(), PracticeStats.Seconds);
         int streak = PracticeHistory.StreakDays();
 
         using (AutoFont label = new(FontController.LabelSmall))
@@ -681,15 +678,18 @@ public static class PracticeChrome
     public static float HintsBandHeight =>
         CoreSettings.ShowShortcutHints ? PlaybackNoteLayout.BandHeight(KeycapHeight, U(6)) : 0;
 
-    private static float KeycapHeight => Math.Max(U(22), FontController.Mono(12).FontSize + U(6));
+    /// <summary>The 12 px mono read as about 8 px at 1440; 15 is the next mono size loaded.</summary>
+    public const int KeycapFontSize = 15;
 
-    private static readonly IReadOnlyList<(string Keys, string Action)> ArrangeHints =
+    private static float KeycapHeight => Math.Max(U(22), FontController.Mono(KeycapFontSize).FontSize + U(6));
+
+    public static readonly IReadOnlyList<(string Keys, string Action)> ArrangeHints =
     [
         ("1-5", "finger"),
         ("0", "clear"),
         ("Click", "left hand"),
         ("Right-click", "right hand"),
-        ("Ctrl+drag", "many notes"),
+        ("Ctrl+drag", "set hand for many"),
     ];
 
     /// <summary>
@@ -764,7 +764,7 @@ public static class PracticeChrome
             ImGui.PushStyleColor(ImGuiCol.Button, Palette.Clean);
             ImGui.PushStyleColor(ImGuiCol.ButtonHovered, ImGuiUtils.DarkenColor(Palette.Clean, 0.15f));
             ImGui.PushStyleColor(ImGuiCol.ButtonActive, ImGuiUtils.DarkenColor(Palette.Clean, 0.3f));
-            ImGui.PushStyleColor(ImGuiCol.Text, Palette.OnClean);
+            ImGui.PushStyleColor(ImGuiCol.Text, Palette.Canvas);
             if (ImGui.Button($"{doneLabel}##arrange done", new Vector2(doneWidth, button)))
             {
                 MidiEditing.SaveData();
@@ -827,14 +827,14 @@ public static class PracticeChrome
         foreach (var (keys, action) in hints)
         {
             float capWidth;
-            using (AutoFont mono = new(FontController.Mono(12)))
+            using (AutoFont mono = new(FontController.Mono(KeycapFontSize)))
             {
                 capWidth = ImGui.CalcTextSize(keys).X + U(10);
             }
 
             if (!isMeasureOnly)
             {
-                using AutoFont mono = new(FontController.Mono(12));
+                using AutoFont mono = new(FontController.Mono(KeycapFontSize));
                 var capMin = new Vector2(x, leftMiddle.Y - capHeight / 2);
                 drawList.AddRectFilled(capMin, capMin + new Vector2(capWidth, capHeight),
                     Palette.U32(ImGuiTheme.HtmlToVec4("#1C1E22")), U(4));

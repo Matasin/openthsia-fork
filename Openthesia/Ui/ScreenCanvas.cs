@@ -238,6 +238,8 @@ public class ScreenCanvas
     /// <summary>Repeats a stretch of the piece until it is clean, as a fresh attempt.</summary>
     public static void Drill(double startSeconds, double endSeconds)
     {
+        // A drill picked from the ribbon mid-run would otherwise drop that run's notes and minutes.
+        ScoreBook.RecordRun(MidiFileData.FilePath, PracticeStats.Snapshot());
         PracticeLoop.LoopSpan(startSeconds, endSeconds);
         PracticeStats.Reset();
         StartFrom(startSeconds);
