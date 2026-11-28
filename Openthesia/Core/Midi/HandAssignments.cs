@@ -16,6 +16,10 @@ public static class HandAssignments
         MidiFileData.IsAssistedNote = split.IsAssisted;
         MidiFileData.RefreshRetriggeredNoteEnds();
         PracticePlan.Invalidate();
+
+        // The suggestions belong to the split they were made for; a re-split (a part switched on or off)
+        // would otherwise show the old hand's fingers or none at all.
+        MidiEditing.GenerateAutoFingerings();
     }
 
     public static void ClearAssists()

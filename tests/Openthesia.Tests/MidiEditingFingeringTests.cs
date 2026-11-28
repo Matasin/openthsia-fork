@@ -1,3 +1,4 @@
+using Melanchall.DryWetMidi.Core;
 using Melanchall.DryWetMidi.Interaction;
 using Openthesia.Core;
 using Openthesia.Core.Midi;
@@ -90,6 +91,24 @@ public class MidiEditingFingeringTests
         Assert.Equal(pianoAlone, pianoIndices.Select(index => LeftRightData.S_AutoFingers[index]));
         Assert.All(Enumerable.Range(0, MidiFileData.Notes.Count).Except(pianoIndices),
             index => Assert.Equal(0, LeftRightData.S_AutoFingers[index]));
+    }
+
+    [Fact]
+    public void Splitting_the_hands_again_redoes_the_suggestions()
+    {
+        // A part switched on or off re-splits the hands; the old suggestions belong to the old split.
+        SetPiece(60, 62, 64);
+        MidiFileData.TempoMap = MidiFileData.MidiFile.GetTempoMap();
+        MidiFileData.NoteTracks = Enumerable.Repeat(0, 3).ToList();
+        LeftRightData.S_AutoFingers = [3, 3, 3];
+        LeftRightData.S_AutoFingersVersion = FingeringAssignments.Version;
+
+        HandAssignments.ApplyAutoSplit();
+
+        var expected = FingeringAssignments.Assign(MidiFileData.Notes, LeftRightData.S_IsRightNote,
+            MidiFileData.IsAssistedNote, MidiBuilder.TicksPerQuarterNote);
+        Assert.Equal(expected, LeftRightData.S_AutoFingers);
+        Assert.DoesNotContain(0, LeftRightData.S_AutoFingers);
     }
 
     private static void SetPiece(params int[] pitches) =>
