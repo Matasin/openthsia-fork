@@ -521,6 +521,7 @@ public class ScreenCanvas
 
                     if ((ImGui.IsMouseReleased(ImGuiMouseButton.Left) || ImGui.IsMouseReleased(ImGuiMouseButton.Right)) && _isRectMode)
                     {
+                        MidiEditing.CommitHandEdits();
                         MidiEditing.SaveData();
                         _rectEnd = ImGui.GetMousePos();
                         _isRectMode = false;
@@ -544,12 +545,14 @@ public class ScreenCanvas
                             {
                                 // set left
                                 MidiEditing.SetRightHand(index, false);
+                                MidiEditing.CommitHandEdits();
                                 MidiEditing.SaveData();
                             }
                             else if (ImGui.IsMouseDown(ImGuiMouseButton.Right) && !_isRectMode)
                             {
                                 // set right
                                 MidiEditing.SetRightHand(index, true);
+                                MidiEditing.CommitHandEdits();
                                 MidiEditing.SaveData();
                             }
                         }
@@ -572,12 +575,14 @@ public class ScreenCanvas
                             {
                                 // set left
                                 MidiEditing.SetRightHand(index, false);
+                                MidiEditing.CommitHandEdits();
                                 MidiEditing.SaveData();
                             }
                             else if (ImGui.IsMouseDown(ImGuiMouseButton.Right) && !_isRectMode)
                             {
                                 // set right
                                 MidiEditing.SetRightHand(index, true);
+                                MidiEditing.CommitHandEdits();
                                 MidiEditing.SaveData();
                             }
                         }

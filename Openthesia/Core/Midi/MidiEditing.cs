@@ -6,9 +6,31 @@ namespace Openthesia.Core.Midi;
 
 public static class MidiEditing
 {
+    private static bool _hasUncommittedHandEdits;
+
     public static void SetRightHand(int noteIndex, bool isRightHand)
     {
+        if (LeftRightData.S_IsRightNote[noteIndex] == isRightHand)
+        {
+            return;
+        }
+
         LeftRightData.S_IsRightNote[noteIndex] = isRightHand;
+        _hasUncommittedHandEdits = true;
+    }
+
+    /// <summary>
+    /// Ends a hand edit (a click or a drag): the suggestions are redone for the new hands. Cheap when
+    /// nothing changed, so a held click may commit every frame.
+    /// </summary>
+    public static void CommitHandEdits()
+    {
+        if (!_hasUncommittedHandEdits)
+        {
+            return;
+        }
+
+        GenerateAutoFingerings();
     }
 
     public static void SetFinger(int noteIndex, int finger)
@@ -37,6 +59,7 @@ public static class MidiEditing
     public static void GenerateAutoFingerings()
     {
         EnsureFingers();
+        _hasUncommittedHandEdits = false;
 
         // Backing parts are not played by either hand; fingering them would drag the hands' chains apart.
         var isNotPlayed = MidiFileData.Notes

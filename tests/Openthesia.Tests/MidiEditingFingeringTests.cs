@@ -111,6 +111,33 @@ public class MidiEditingFingeringTests
         Assert.DoesNotContain(0, LeftRightData.S_AutoFingers);
     }
 
+    [Fact]
+    public void Moving_a_note_to_the_other_hand_redoes_the_suggestions_when_the_edit_is_committed()
+    {
+        SetPiece(60, 62, 64, 65);
+        MidiEditing.GenerateAutoFingerings();
+
+        MidiEditing.SetRightHand(3, false);
+        MidiEditing.CommitHandEdits();
+
+        var expected = FingeringAssignments.Assign(MidiFileData.Notes, [true, true, true, false],
+            ticksPerQuarterNote: MidiBuilder.TicksPerQuarterNote);
+        Assert.Equal(expected, LeftRightData.S_AutoFingers);
+    }
+
+    [Fact]
+    public void Committing_without_a_hand_change_keeps_the_suggestions()
+    {
+        // A held click commits every frame; only a real change may pay for a new search.
+        SetPiece(60, 62, 64);
+        MidiEditing.SetRightHand(1, true);
+        LeftRightData.S_AutoFingers = [4, 4, 4];
+
+        MidiEditing.CommitHandEdits();
+
+        Assert.Equal([4, 4, 4], LeftRightData.S_AutoFingers);
+    }
+
     private static void SetPiece(params int[] pitches) =>
         SetNotes(pitches
             .Select((pitch, index) => MidiBuilder.Note(pitch, index * MidiBuilder.TicksPerQuarterNote, channel: PianoChannel))
