@@ -157,10 +157,10 @@ public class FingeringPassagesTests
     }
 
     [Fact]
-    public void Fingers_a_repeated_four_bar_loop_alike_and_leaves_its_last_note_free_for_what_follows()
+    public void Fingers_a_repeated_four_bar_loop_alike_with_every_root_on_the_thumb()
     {
         // Love Story x Golden Brown, right hand bars 9-17 in 9/8: was A4:1 ... in bar 9 but A4:2 ... in bar 13
-        // (after G4:1), and G4:1 sliding to the A4/A5 octave in bar 17.
+        // (after G4:1). The thumb hops from root to root, the A4/A5 octave of bar 17 included.
         const int unit = Eighth;
         var notes = new List<Note>();
         long bar = 0;
@@ -191,11 +191,66 @@ public class FingeringPassagesTests
 
         var fingers = Right(notes);
 
-        // The last G4 of each loop is left as what follows needs: the next loop or the octave.
         int loopLength = (notes.Count - 2) / 2;
-        Assert.Equal(fingers.Take(loopLength - 1), fingers.Skip(loopLength).Take(loopLength - 1));
+        Assert.True(fingers.Take(loopLength).SequenceEqual(fingers.Skip(loopLength).Take(loopLength)),
+            $"Loops differ: [{string.Join(",", fingers)}].");
+        Assert.Equal([1, 3, 5, 1, 3, 5, 1], fingers.Take(7));
         Assert.Equal([1, 5], fingers.TakeLast(2));
-        Assert.NotEqual(1, fingers[^3]);
+    }
+
+    [Fact]
+    public void Puts_every_root_of_the_ostinato_on_the_thumb_however_the_loop_is_entered()
+    {
+        // Love Story x Golden Brown, right hand: the A-E-F-G loop (one unit = 192 ticks) entered after broken
+        // octaves (bars 48-49) and after itself (bars 12-13). Was A4:2 in bars 9/13 but A4:1 in bar 49,
+        // and G4:2 ... G4:1 inside bar 12.
+        const int unit = 192;
+        var notes = new List<Note>();
+        var roots = new List<int>();
+        long bar = 0;
+        void Root(int pitch, long at, long length)
+        {
+            roots.Add(notes.Count);
+            notes.Add(N(pitch, at, length));
+        }
+
+        void Arpeggio(int root, int third, int fifth)
+        {
+            Root(root, bar, 2 * unit - 1);
+            notes.AddRange([N(third, bar + 2 * unit, 3 * unit - 1), N(fifth, bar + 2 * unit, 3 * unit - 1)]);
+            Root(root, bar + 5 * unit, unit - 1);
+            notes.AddRange([N(third, bar + 6 * unit, 2 * unit - 1), N(fifth, bar + 6 * unit, 2 * unit - 1)]);
+            Root(root, bar + 8 * unit, unit - 1);
+            bar += 9 * unit;
+        }
+
+        void Chords(int root, int third, int fifth)
+        {
+            Root(root, bar, 3 * unit - 1);
+            notes.AddRange([N(third, bar + 3 * unit, 3 * unit - 1), N(fifth, bar + 3 * unit, 3 * unit - 1),
+                N(third, bar + 6 * unit, 3 * unit - 1), N(fifth, bar + 6 * unit, 3 * unit - 1)]);
+            bar += 9 * unit;
+        }
+
+        foreach (int pitch in new[] { 95, 83, 95, 83, 95, 71 })
+        {
+            notes.Add(N(pitch, bar, unit + unit / 2 - 1));
+            bar += unit + unit / 2;
+        }
+
+        int loopStart = notes.Count;
+        for (int loop = 0; loop < 3; loop++)
+        {
+            Arpeggio(69, 72, 76);
+            Chords(64, 67, 71);
+            Arpeggio(65, 69, 72);
+            Arpeggio(67, 71, 74);
+        }
+
+        var fingers = Right(notes);
+
+        Assert.All(roots, i => Assert.True(fingers[i] == 1,
+            $"Root {notes[i].NoteNumber} at {notes[i].Time} on {fingers[i]} in [{string.Join(",", fingers.Skip(loopStart))}]."));
     }
 
     [Fact]
@@ -206,6 +261,7 @@ public class FingeringPassagesTests
         var snapshots = new Dictionary<int, string>
         {
             [3] = "434512123451321|55421515421|123123412312345|543214321321321",
+            [4] = "434512123451321|55421515421|123123412312345|543214321321321|13513511351351",
         };
 
         Assert.True(snapshots.ContainsKey(FingeringAssignments.Version),
@@ -225,7 +281,14 @@ public class FingeringPassagesTests
             N(38, 960, 235), N(50, 960, 235), N(57, 1200, 235), N(62, 1440, 235), N(66, 1440, 235), N(69, 1440, 235),
         };
         var scale = Line(60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84);
-        return $"{string.Join("", Right(chorus))}|{string.Join("", Left(bass))}|{string.Join("", Right(scale))}|{string.Join("", Left(scale))}";
+        var ostinato = new[] { (67, 71, 74), (69, 72, 76) }.SelectMany((chord, bar) => new[]
+        {
+            N(chord.Item1, bar * 1728, 383), N(chord.Item2, bar * 1728 + 384, 575), N(chord.Item3, bar * 1728 + 384, 575),
+            N(chord.Item1, bar * 1728 + 960, 191), N(chord.Item2, bar * 1728 + 1152, 383), N(chord.Item3, bar * 1728 + 1152, 383),
+            N(chord.Item1, bar * 1728 + 1536, 191),
+        }).ToList();
+        return $"{string.Join("", Right(chorus))}|{string.Join("", Left(bass))}|{string.Join("", Right(scale))}|" +
+               $"{string.Join("", Left(scale))}|{string.Join("", Right(ostinato))}";
     }
 
     private static void AssertNoThumbOnBlack(List<Note> notes)
