@@ -257,3 +257,23 @@ public class RowLayoutTests
         Assert.Equal(new[] { 1000f - 50f - 8f - 180f, 1000f - 50f }, xs);
     }
 }
+
+public class PracticeChromeColourTests
+{
+    [Fact]
+    public void Colours_the_rough_legend_like_the_ribbon()
+    {
+        var rough = PracticeChrome.LegendEntries(0, 2, 0)[1];
+
+        Assert.Equal("ROUGH 2", rough.Text);
+        Assert.Equal(Openthesia.Ui.Helpers.Cards.GradeColor(0.5f), rough.Color);
+    }
+
+    [Fact]
+    public void Keeps_crimson_for_the_left_hand_only()
+    {
+        Assert.Equal(Openthesia.Ui.Helpers.Palette.Warning, PracticeChrome.StreakColor(5));
+        Assert.Equal(Openthesia.Ui.Helpers.Palette.Warning, PracticeChrome.ModeChipAccent(PlayMode.Drill));
+        Assert.NotEqual(Openthesia.Ui.Helpers.Palette.Rough, PracticeChrome.ModeChipAccent(PlayMode.Practice));
+    }
+}

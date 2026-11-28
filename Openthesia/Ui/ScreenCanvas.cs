@@ -910,7 +910,7 @@ public class ScreenCanvas
             float? accuracy = SectionGrades.For(section);
             var color = accuracy is not { } graded
                 ? Palette.Unplayed
-                : PracticeGrade.IsClean(graded) ? Palette.Clean : Palette.Rough;
+                : PracticeGrade.IsClean(graded) ? Palette.Clean : Palette.Warning;
 
             var min = new Vector2(from, top);
             var max = new Vector2(to - gap, top + height);

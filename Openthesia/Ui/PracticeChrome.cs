@@ -94,6 +94,20 @@ public static class PracticeChrome
     public static PlayMode CurrentMode =>
         PlayScreenText.ModeOf(ScreenCanvasControls.IsLearningMode, ScreenCanvasControls.IsEditMode, DrillQueue.IsActive);
 
+    /// <summary>Crimson is the left hand's colour, so a drill (rough spots) is marked in the warning amber.</summary>
+    public static Vector4 ModeChipAccent(PlayMode mode) =>
+        mode == PlayMode.Drill ? Palette.Warning : new Vector4(1, 1, 1, 0.22f);
+
+    public static Vector4 StreakColor(int streak) => streak == 0 ? Palette.Tertiary : Palette.Warning;
+
+    /// <summary>Legend under the ribbon, coloured exactly as the ribbon colours its sections.</summary>
+    public static (Vector4 Color, string Text)[] LegendEntries(int clean, int rough, int blank) =>
+    [
+        (Cards.GradeColor(1f), $"CLEAN {clean}"),
+        (Cards.GradeColor(0f), $"ROUGH {rough}"),
+        (Cards.GradeColor(null), $"NEW {blank}"),
+    ];
+
     private static void DrawModeChip(Vector2 origin)
     {
         var mode = CurrentMode;
@@ -112,7 +126,7 @@ public static class PracticeChrome
         bool hovered = ImGui.IsItemHovered();
         ImGui.SetItemTooltip("Change mode");
 
-        var accent = mode == PlayMode.Drill ? Palette.Rough : new Vector4(1, 1, 1, 0.22f);
+        var accent = ModeChipAccent(mode);
         drawList.AddRectFilled(origin, origin + size, Palette.U32(new Vector4(1, 1, 1, hovered ? 0.12f : 0.06f)), U(6));
         drawList.AddRect(origin, origin + size, Palette.U32(accent), U(6));
         Cards.Text(origin + new Vector2(U(8), (height - ImGui.GetTextLineHeight()) / 2), text, Palette.Text);
@@ -438,12 +452,7 @@ public static class PracticeChrome
     {
         using AutoFont label = new(FontController.LabelSmall);
 
-        var entries = new (Vector4 Color, string Text)[]
-        {
-            (Palette.Clean, $"CLEAN {clean}"),
-            (Palette.Rough, $"ROUGH {rough}"),
-            (Palette.Unplayed, $"NEW {blank}"),
-        };
+        var entries = LegendEntries(clean, rough, blank);
 
         float dot = U(8);
         float x = right;
@@ -599,7 +608,7 @@ public static class PracticeChrome
         {
             Cards.TextRight(right, bottom - U(12),
                 streak == 0 ? $"/ {goal} MIN" : $"/ {goal} MIN · {streak} DAY STREAK",
-                streak == 0 ? Palette.Tertiary : Palette.RoughText);
+                StreakColor(streak));
         }
     }
 
