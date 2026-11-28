@@ -180,12 +180,192 @@ public class FingeringAssignmentsTests
     }
 
     [Fact]
-    public void Shifts_onto_the_thumb_for_a_left_hand_reach_past_an_octave_and_a_half()
+    public void Keeps_the_pivot_key_on_one_finger_in_a_wide_left_hand_figure()
     {
-        // Sadness and Sorrow (Easy), left hand bar 6: G3 D4 B4 D4 spans more than one hand.
+        // Sadness and Sorrow (Easy), left hand bar 6: was 5 4 1 3 4 3 1 3 (the pivot D4 changed finger).
         var notes = Phrase(55, 62, 71, 62, 54, 62, 69, 62);
 
-        AssertPlayable(notes, FingeringAssignments.Assign(notes, LeftHand(notes.Count)), isRightHand: false);
+        Assert.Equal([5, 2, 1, 2, 5, 2, 1, 2], FingeringAssignments.Assign(notes, LeftHand(notes.Count)));
+    }
+
+    [Fact]
+    public void Never_crosses_the_little_finger_over_the_left_thumb()
+    {
+        var notes = Phrase(C3, C3 + 7, C4 + 4);
+
+        Assert.Equal([5, 2, 1], FingeringAssignments.Assign(notes, LeftHand(notes.Count)));
+    }
+
+    [Fact]
+    public void Fingers_an_open_left_hand_figure_from_the_little_finger()
+    {
+        // Sadness and Sorrow (Easy), left hand bar 23: was C3:1 G3:5 E4:1 G3:3 (the little finger over the thumb).
+        var notes = Phrase(C3, C3 + 7, C4 + 4, C3 + 7, 50, 57, 66, 57);
+
+        var fingers = FingeringAssignments.Assign(notes, LeftHand(notes.Count));
+
+        Assert.Equal([5, 2, 1, 2], fingers.Take(4));
+        AssertPlayable(notes, fingers, isRightHand: false);
+    }
+
+    [Fact]
+    public void Passes_the_thumb_under_the_middle_finger_in_a_two_octave_right_hand_arpeggio()
+    {
+        var notes = Phrase(C4, C4 + 4, C4 + 7, C5, C5 + 4, C5 + 7, C5 + 12);
+
+        Assert.Equal([1, 2, 3, 1, 2, 3, 5], FingeringAssignments.Assign(notes, RightHand(notes.Count)));
+    }
+
+    [Fact]
+    public void Keeps_the_hand_still_in_a_right_hand_alberti_bass()
+    {
+        var notes = Phrase(C4, C4 + 7, C4 + 4, C4 + 7, C4, C4 + 7, C4 + 4, C4 + 7);
+
+        Assert.Equal([1, 5, 3, 5, 1, 5, 3, 5], FingeringAssignments.Assign(notes, RightHand(notes.Count)));
+    }
+
+    [Fact]
+    public void Keeps_the_hand_still_in_a_left_hand_alberti_bass()
+    {
+        var notes = Phrase(C3, C3 + 7, C3 + 4, C3 + 7, C3, C3 + 7, C3 + 4, C3 + 7);
+
+        Assert.Equal([5, 1, 3, 1, 5, 1, 3, 1], FingeringAssignments.Assign(notes, LeftHand(notes.Count)));
+    }
+
+    [Fact]
+    public void Starts_a_left_hand_figure_on_the_little_finger_with_at_most_two_thumb_passes()
+    {
+        // Sadness and Sorrow (Easy), left hand bar 5, legato 8ths (45 of 48 ticks): was 3 1 2 1 2 3 1 4,
+        // three crossings and 3 on the bass.
+        var notes = new[] { 50, 57, 62, 67, 66, 64, 62, 57 }
+            .Select((pitch, index) => MidiBuilder.Note(pitch, index * Beat / 2, length: Beat / 2 * 15 / 16))
+            .ToList();
+
+        var fingers = FingeringAssignments.Assign(notes, LeftHand(notes.Count),
+            ticksPerQuarterNote: MidiBuilder.TicksPerQuarterNote);
+
+        Assert.Equal(5, fingers[0]);
+        AssertPlayable(notes, fingers, isRightHand: false);
+        int passes = Enumerable.Range(1, notes.Count - 1).Count(i =>
+            Math.Sign(notes[i - 1].NoteNumber - notes[i].NoteNumber) != Math.Sign(fingers[i] - fingers[i - 1]));
+        Assert.True(passes <= 2, $"{passes} thumb passes in [{string.Join(",", fingers)}].");
+    }
+
+    [Fact]
+    public void Plays_every_bass_note_of_a_left_hand_oom_pah_with_the_little_finger()
+    {
+        // Love Story x Golden Brown (Easy), left hand bars 11-12, eighth notes on the beat: the bass went 2, 5, 3, 3.
+        var notes = new List<Note>();
+        long time = 0;
+        foreach (var moment in new[] { new[] { 56, 60 }, [46], [41], [56, 60], [56, 60], [42], [54, 58], [54, 58], [44], [56, 60] })
+        {
+            notes.AddRange(moment.Select(pitch => MidiBuilder.Note(pitch, time, length: Beat / 2)));
+            time += Beat;
+        }
+
+        var fingers = FingeringAssignments.Assign(notes, LeftHand(notes.Count),
+            ticksPerQuarterNote: MidiBuilder.TicksPerQuarterNote);
+
+        Assert.All(Enumerable.Range(0, notes.Count).Where(index => notes[index].NoteNumber < C3),
+            index => Assert.Equal(5, fingers[index]));
+    }
+
+    [Fact]
+    public void Fingers_a_left_hand_waltz_with_the_little_finger_on_the_bass_and_root_position_triads_5_3_1()
+    {
+        // Love Story x Golden Brown, left hand bars 1-3: every triad was 4/2/1.
+        var notes = new List<Note>();
+        long time = 0;
+        foreach (int root in new[] { 33, 28, 29 })
+        {
+            int[] triad = root == 33 ? [57, 60, 64] : root == 28 ? [52, 55, 59] : [53, 57, 60];
+            notes.AddRange(Chord(time, root, root + 12));
+            notes.AddRange(Chord(time + Beat, triad));
+            notes.AddRange(Chord(time + 2 * Beat, triad));
+            time += 3 * Beat;
+        }
+
+        var fingers = FingeringAssignments.Assign(notes, LeftHand(notes.Count));
+
+        Assert.Equal([5, 1, 5, 3, 1, 5, 3, 1, 5, 1, 5, 3, 1, 5, 3, 1, 5, 1, 5, 3, 1, 5, 3, 1], fingers);
+    }
+
+    [Fact]
+    public void Plays_parallel_right_hand_octaves_on_white_keys_with_the_thumb_and_little_finger()
+    {
+        var notes = Chord(0, C4, C5).Concat(Chord(Beat, C4 + 2, C5 + 2)).Concat(Chord(2 * Beat, C4 + 4, C5 + 4)).ToList();
+
+        Assert.Equal([1, 5, 1, 5, 1, 5], FingeringAssignments.Assign(notes, RightHand(notes.Count)));
+    }
+
+    [Fact]
+    public void Does_not_take_a_finger_off_a_key_that_is_still_held()
+    {
+        // Love Story x Golden Brown, right hand bar 35: C6 F6 A6 C7 all held, was 1 2 1 2.
+        var notes = new[] { 84, 89, 93, 96 }
+            .Select((pitch, index) => MidiBuilder.Note(pitch, index * Beat, length: (4 - index) * Beat))
+            .ToList();
+
+        var fingers = FingeringAssignments.Assign(notes, RightHand(notes.Count));
+
+        // The held keys form one chord shape: 1 2 3 5 or 1 2 4 5, never a finger lifted off a held key.
+        Assert.Equal([1, 2], fingers.Take(2));
+        Assert.Contains(fingers[2], new[] { 3, 4 });
+        Assert.Equal(5, fingers[3]);
+    }
+
+    [Fact]
+    public void Gives_a_key_written_twice_in_one_moment_one_finger()
+    {
+        var notes = Chord(0, C4, C4, C4 + 4);
+        var single = FingeringAssignments.Assign(Chord(0, C4, C4 + 4), RightHand(2));
+
+        var fingers = FingeringAssignments.Assign(notes, RightHand(notes.Count));
+
+        Assert.Equal([single[0], single[0], single[1]], fingers);
+    }
+
+    [Fact]
+    public void Fingers_a_doubled_three_note_chord_like_the_chord_itself()
+    {
+        // Love Story x Golden Brown (Easy) bars 31-36: G#3 C#4 F4 from two channels became six keys and stayed blank.
+        var notes = Chord(0, 56, 56, 61, 61, 65, 65);
+        var single = FingeringAssignments.Assign(Chord(0, 56, 61, 65), RightHand(3));
+
+        var fingers = FingeringAssignments.Assign(notes, RightHand(notes.Count));
+
+        Assert.Equal([single[0], single[0], single[1], single[1], single[2], single[2]], fingers);
+    }
+
+    [Fact]
+    public void Fingers_a_slightly_rolled_chord_like_a_block_chord()
+    {
+        var notes = new List<Note> { MidiBuilder.Note(C4, 0), MidiBuilder.Note(C4 + 4, 3), MidiBuilder.Note(C4 + 7, 6) };
+
+        var fingers = FingeringAssignments.Assign(notes, RightHand(notes.Count),
+            ticksPerQuarterNote: MidiBuilder.TicksPerQuarterNote);
+
+        Assert.Equal([1, 3, 5], fingers);
+    }
+
+    [Fact]
+    public void Fingers_an_f_major_scale_with_the_fourth_finger_on_b_flat()
+    {
+        var notes = Phrase(65, 67, 69, 70, 72, 74, 76, 77);
+
+        Assert.Equal([1, 2, 3, 4, 1, 2, 3, 4], FingeringAssignments.Assign(notes, RightHand(notes.Count)));
+    }
+
+    [Fact]
+    public void Returns_no_fingers_for_no_notes()
+    {
+        Assert.Empty(FingeringAssignments.Assign([], []));
+    }
+
+    [Fact]
+    public void Keeps_the_thumb_off_a_single_black_key()
+    {
+        Assert.Equal([2], FingeringAssignments.Assign(Phrase(61), RightHand(1)));
     }
 
     [Fact]
@@ -276,9 +456,9 @@ public class FingeringAssignmentsTests
     private const long Beat = MidiBuilder.TicksPerQuarterNote;
 
     /// <summary>
-    /// What a player would refuse: the same finger on two different keys in a row, or a crossing that does
-    /// not go over or under the thumb, when the two keys are within an octave of each other. The thumb passes
-    /// at most a fifth; further than that the "crossing" is a jump landing on the wrong side of the hand.
+    /// What a player would refuse: the same finger on two different keys within an octave, or, within an
+    /// octave, a crossing that is not the thumb passing fingers 2, 3 or 4 over at most a fifth. A wider
+    /// "crossing", or the little finger over the thumb, is a jump landing on the wrong side of the hand.
     /// </summary>
     private static void AssertPlayable(IReadOnlyList<Note> notes, IReadOnlyList<int> fingers, bool isRightHand)
     {
@@ -294,7 +474,7 @@ public class FingeringAssignmentsTests
                 continue;
             }
 
-            Assert.True(previous != current, $"Same finger on two keys at {where}.");
+            Assert.True(previous != current || Math.Abs(step) > 12, $"Same finger on two keys at {where}.");
             if (Math.Abs(step) > 12)
             {
                 continue;
@@ -303,7 +483,8 @@ public class FingeringAssignmentsTests
             // Finger numbers rise towards the little finger; on the right hand that is upwards.
             int handStep = isRightHand ? step : -step;
             bool isCrossing = Math.Sign(handStep) != Math.Sign(current - previous);
-            bool isOverOrUnderThumb = (handStep > 0 ? current == 1 : previous == 1) && Math.Abs(step) <= 7;
+            int thumb = handStep > 0 ? current : previous, crossingFinger = handStep > 0 ? previous : current;
+            bool isOverOrUnderThumb = thumb == 1 && crossingFinger is 2 or 3 or 4 && Math.Abs(step) <= 7;
             Assert.True(!isCrossing || isOverOrUnderThumb, $"Crossing without the thumb at {where}.");
         }
     }
