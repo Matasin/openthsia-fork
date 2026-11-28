@@ -26,6 +26,9 @@ public class ModeSelectionWindow : ImGuiWindow
     /// <summary>The choices column when the history panel is hidden. Wider than this, rows read as gaps.</summary>
     private const float MaxColumnWidth = 1100f;
 
+    /// <summary>An unselected choice, the same in every group on this screen.</summary>
+    private static readonly Vector4 Unselected = ImGuiTheme.HtmlToVec4("#1A1D22");
+
     private Mode _mode = Mode.Practice;
     private StartAt _startAt = StartAt.Beginning;
     private float _tempo = 1f;
@@ -120,7 +123,9 @@ public class ModeSelectionWindow : ImGuiWindow
         float width = _io.DisplaySize.X - sidebar - padding * 2;
         if (!hasHistory)
         {
+            // Without the history panel the column is centred, so the window is not 40% empty on one side.
             width = Math.Min(width, U(MaxColumnWidth));
+            left = RowLayout.CentredLeft(_io.DisplaySize.X, width, padding);
         }
 
         if (hasHistory)
@@ -305,13 +310,9 @@ public class ModeSelectionWindow : ImGuiWindow
                 var drawList = ImGui.GetWindowDrawList();
                 float alpha = enabled ? 1f : 0.4f;
 
+                // The same selected style as the hands control beside it: solid green, dark type.
                 drawList.AddRectFilled(at, at + size,
-                    Palette.U32(selected ? Palette.Clean with { W = 0.13f } : new Vector4(1, 1, 1, 0.05f * alpha)), U(9));
-
-                if (selected)
-                {
-                    drawList.AddRect(at, at + size, Palette.U32(Palette.Clean with { W = 0.3f }), U(9));
-                }
+                    Palette.U32(selected ? Palette.Clean : Unselected with { W = alpha }), U(9));
 
                 ImGui.SetCursorScreenPos(at);
                 if (ImGui.InvisibleButton($"##start{option}", size) && enabled)
@@ -324,7 +325,7 @@ public class ModeSelectionWindow : ImGuiWindow
                     ImGui.SetItemTooltip(why);
                 }
 
-                var textColor = selected ? Palette.Clean : Palette.Secondary;
+                var textColor = selected ? Palette.OnClean : Palette.Secondary;
                 Cards.Text(at + new Vector2(U(18), (size.Y - ImGui.GetTextLineHeight()) / 2), label,
                     textColor with { W = alpha });
 
@@ -332,19 +333,29 @@ public class ModeSelectionWindow : ImGuiWindow
             }
         }
 
+        // Disabled chips say why without a hover.
+        float hintHeight = 0;
+        if (options.Any(option => !option.Enabled))
+        {
+            using AutoFont hint = new(FontController.GetFontOfSize(13));
+            Cards.Text(new Vector2(origin.X, y + U(42) + U(10)), "Play the piece once to unlock these.", Palette.Label);
+            hintHeight = U(26);
+        }
+
         float tempoWidth = U(300);
         float handsWidth = U(300);
         float groupGap = U(32);
         bool stacked = RowLayout.ShouldStack(width, groupGap, chipsWidth, tempoWidth, handsWidth);
 
-        float rowTop = stacked ? origin.Y + U(98) : origin.Y;
+        float rowTop = stacked ? origin.Y + U(98) + hintHeight : origin.Y;
         float tempoLeft = stacked ? origin.X : origin.X + width - handsWidth - groupGap - tempoWidth;
         float handsLeft = tempoLeft + tempoWidth + groupGap;
 
         DrawTempo(new Vector2(tempoLeft, rowTop), tempoWidth);
         DrawHands(new Vector2(handsLeft, rowTop), handsWidth);
 
-        return rowTop - origin.Y + U(26) + U(42) + U(22);
+        float height = rowTop - origin.Y + U(26) + U(42) + U(22);
+        return stacked ? height : MathF.Max(height, U(26) + U(42) + hintHeight + U(10));
     }
 
     /// <summary>Starting tempo: the value, the range it can go to, and a step either way.</summary>
@@ -357,21 +368,24 @@ public class ModeSelectionWindow : ImGuiWindow
             Cards.TextRight(origin.X + width, origin.Y - U(2), ScreenText.Tempo(_tempo), Palette.Text);
         }
 
-        float step = U(30);
+        float step = U(36);
         float top = origin.Y + U(26);
         float trackLeft = origin.X + step + U(10);
         float trackWidth = width - (step + U(10)) * 2;
 
-        using (AutoFont body = new(FontController.GetFontOfSize(17)))
+        using (AutoFont icons = new(FontController.GetFontOfSize(15)))
         {
-            if (Cards.Button("-##tempo down", new Vector2(origin.X, top + U(6)), new Vector2(step), primary: false))
+            bool slower = Cards.Button($"{FontAwesome6.Minus}##tempo down", new Vector2(origin.X, top + U(3)), new Vector2(step),
+                primary: false);
+            if (slower)
             {
                 _tempo = ScreenText.StepTempo(_tempo, -TempoStep, MinimumTempo, 1f);
             }
             ImGui.SetItemTooltip("5% slower");
 
-            if (Cards.Button("+##tempo up", new Vector2(origin.X + width - step, top + U(6)), new Vector2(step),
-                primary: false))
+            bool faster = Cards.Button($"{FontAwesome6.Plus}##tempo up", new Vector2(origin.X + width - step, top + U(3)),
+                new Vector2(step), primary: false);
+            if (faster)
             {
                 _tempo = ScreenText.StepTempo(_tempo, TempoStep, MinimumTempo, 1f);
             }
@@ -432,7 +446,7 @@ public class ModeSelectionWindow : ImGuiWindow
             var size = new Vector2(segment, U(42));
 
             drawList.AddRectFilled(at, at + size,
-                Palette.U32(selected ? Palette.Clean : ImGuiTheme.HtmlToVec4("#1A1D22")), U(9));
+                Palette.U32(selected ? Palette.Clean : Unselected), U(9));
 
             ImGui.SetCursorScreenPos(at);
             if (ImGui.InvisibleButton($"##hands{choice}", size))
