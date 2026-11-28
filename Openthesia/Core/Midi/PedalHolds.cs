@@ -230,7 +230,7 @@ public static class PedalHolds
             return 0;
         }
 
-        return Math.Max(0, pitches.Max() - pitches.Min() - HandSplitter.MaxHandSpan);
+        return Math.Max(0, pitches.Max() - pitches.Min() - HandReach.Widest);
     }
 
     private static bool IsAssisted(int index, IReadOnlyList<bool> isAssisted) =>
@@ -246,15 +246,15 @@ public static class PedalHolds
 
         var pitches = sounding.Select(note => (int)note.NoteNumber).OrderBy(pitch => pitch).ToList();
 
-        if (pitches[^1] - pitches[0] <= HandSplitter.MaxHandSpan)
+        if (pitches[^1] - pitches[0] <= HandReach.Widest)
         {
             return true;
         }
 
         for (int cut = 0; cut < pitches.Count - 1; cut++)
         {
-            if (pitches[cut] - pitches[0] <= HandSplitter.MaxHandSpan &&
-                pitches[^1] - pitches[cut + 1] <= HandSplitter.MaxHandSpan)
+            if (pitches[cut] - pitches[0] <= HandReach.Widest &&
+                pitches[^1] - pitches[cut + 1] <= HandReach.Widest)
             {
                 return true;
             }

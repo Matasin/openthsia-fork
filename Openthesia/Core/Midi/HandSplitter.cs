@@ -14,9 +14,6 @@ public static class HandSplitter
     /// <summary>Two voices whose registers overlap this closely are not a hand separation.</summary>
     private const float MinimumMeanPitchGap = 4f;
 
-    /// <summary>Widest interval one hand is asked to cover without assistance.</summary>
-    public const int MaxHandSpan = 12;
-
     /// <summary>
     /// Smallest gap inside a chord that can be two voices rather than one hand's harmony. Thirds,
     /// fourths and fifths are shapes a hand plays; a fifth or more of empty space between two groups
@@ -107,7 +104,7 @@ public static class HandSplitter
         // A part that fits under one hand is one hand, however its notes happen to cluster.
         int range = practiceNotes.Max(note => (int)note.NoteNumber)
                     - practiceNotes.Min(note => (int)note.NoteNumber);
-        if (range <= MaxHandSpan)
+        if (range <= HandReach.Widest)
         {
             return hands;
         }
@@ -247,7 +244,7 @@ public static class HandSplitter
             .ToList();
 
         int bestWorstSpan = candidates.Min(candidate => candidate.WorstSpan);
-        int allowedSpan = bestWorstSpan <= MaxHandSpan ? MaxHandSpan : bestWorstSpan;
+        int allowedSpan = bestWorstSpan <= HandReach.Widest ? HandReach.Widest : bestWorstSpan;
 
         return candidates
             .Where(candidate => candidate.WorstSpan <= allowedSpan)
@@ -331,7 +328,7 @@ public static class HandSplitter
             return 0;
         }
 
-        int excess = pitches.Max() - pitches.Min() - MaxHandSpan;
+        int excess = pitches.Max() - pitches.Min() - HandReach.Widest;
         return excess > 0 ? InvalidHandPositionCost * excess * excess : 0;
     }
 

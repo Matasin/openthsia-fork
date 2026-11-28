@@ -45,7 +45,7 @@ public class HandSplitterTests
                     continue;
                 }
 
-                Assert.True(pitches.Max() - pitches.Min() <= HandSplitter.MaxHandSpan,
+                Assert.True(pitches.Max() - pitches.Min() <= HandReach.Widest,
                     $"{(isRightHand ? "right" : "left")} hand exceeds its reach at tick {time}: " +
                     $"{string.Join(',', pitches.Order())}");
             }

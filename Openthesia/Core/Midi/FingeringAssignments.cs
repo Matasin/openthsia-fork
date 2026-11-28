@@ -719,6 +719,21 @@ public static class FingeringAssignments
         Set(3, 4, 1, 1, 1, 2, 2, 4);
         Set(3, 5, 1, 1, 3, 4, 5, 7);
         Set(4, 5, 1, 1, 1, 2, 3, 5);
+
+        // Parncutt allows the thumb and little finger up to 15 semitones; the hand split never gives one
+        // hand more than an octave, so a wider stretch is beyond reach here too.
+        foreach (var limits in spans)
+        {
+            if (limits != null)
+            {
+                limits[4] = Math.Min(limits[4], HandReach.Widest);
+                limits[5] = Math.Min(limits[5], HandReach.Widest);
+            }
+        }
+
         return spans;
     }
+
+    /// <summary>The widest stretch the fingering allows between any two fingers of one hand.</summary>
+    public static int WidestStretch => Spans.Cast<int[]?>().Where(limits => limits != null).Max(limits => limits![5]);
 }

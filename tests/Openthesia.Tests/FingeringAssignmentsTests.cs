@@ -451,6 +451,13 @@ public class FingeringAssignmentsTests
     }
 
     [Fact]
+    public void Never_stretches_one_hand_wider_than_the_hand_split_allows()
+    {
+        // The split and the assisted notes give one hand at most an octave; the fingering must agree.
+        Assert.Equal(HandReach.Widest, FingeringAssignments.WidestStretch);
+    }
+
+    [Fact]
     public void Fingers_a_five_thousand_note_piece_quickly()
     {
         var random = new Random(7);

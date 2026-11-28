@@ -46,8 +46,8 @@ public static class AssistedNotes
     {
         for (int cut = 0; cut <= ordered.Count; cut++)
         {
-            if (Span(notes, ordered, 0, cut) <= HandSplitter.MaxHandSpan &&
-                Span(notes, ordered, cut, ordered.Count) <= HandSplitter.MaxHandSpan)
+            if (Span(notes, ordered, 0, cut) <= HandReach.Widest &&
+                Span(notes, ordered, cut, ordered.Count) <= HandReach.Widest)
             {
                 return true;
             }
@@ -73,7 +73,7 @@ public static class AssistedNotes
             for (int index = 0; index < cut; index++)
             {
                 int noteIndex = ordered[index];
-                if (notes[noteIndex].NoteNumber - low <= HandSplitter.MaxHandSpan)
+                if (notes[noteIndex].NoteNumber - low <= HandReach.Widest)
                 {
                     kept.Add(noteIndex);
                 }
@@ -82,7 +82,7 @@ public static class AssistedNotes
             for (int index = cut; index < ordered.Count; index++)
             {
                 int noteIndex = ordered[index];
-                if (high - notes[noteIndex].NoteNumber <= HandSplitter.MaxHandSpan)
+                if (high - notes[noteIndex].NoteNumber <= HandReach.Widest)
                 {
                     kept.Add(noteIndex);
                 }
