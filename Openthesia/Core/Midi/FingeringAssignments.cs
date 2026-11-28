@@ -13,7 +13,7 @@ namespace Openthesia.Core.Midi;
 public static class FingeringAssignments
 {
     /// <summary>Raised whenever the suggestions change, so fingerings saved by an older version are redone.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     private const int MaxFinger = 5;
 
@@ -38,6 +38,9 @@ public static class FingeringAssignments
     /// <summary>A step of less than a fourth is still a line, however short the notes are written.</summary>
     private const int ReleasedLeap = 5;
 
+    /// <summary>A step up to a fourth between a single key and a chord, taken by one finger, is a slide.</summary>
+    private const int SlideReach = 5;
+
     /// <summary>Beyond an octave the hand jumps anyway, so the same finger may land the next key.</summary>
     private const int SameFingerReach = 12;
 
@@ -53,6 +56,12 @@ public static class FingeringAssignments
     private const int BassDrop = 7;
 
     private const double BassFingerCost = 1.5;
+
+    /// <summary>How many moments in a row must come back unchanged to count as a repeated passage.</summary>
+    private const int RepeatLength = 4;
+
+    /// <summary>Per moment a repeat is fingered differently from most of its occurrences.</summary>
+    private const double RepeatDeviationCost = 2;
 
     /// <summary>A key played two moments ago (the pivot of a broken chord) keeps its finger.</summary>
     private const double PivotChangeCost = 4;
@@ -71,7 +80,13 @@ public static class FingeringAssignments
     private const double ChordShapeCost = 0.5;
 
     private const double WeakFingerCost = 0.5;
-    private const double ThumbOnBlackCost = 1;
+    /// <summary>The thumb on a black key in a line; in a chord of black keys it is often unavoidable.</summary>
+    private const double ThumbOnBlackCost = 3;
+
+    private const double ThumbOnBlackInChordCost = 1;
+
+    /// <summary>An octave on two white keys needs a large hand on 1-4; 4 is for black-key octaves.</summary>
+    private const double WhiteOctaveRingCost = 2;
 
     /// <summary>Per semitone the hand's resting position moves between two moments.</summary>
     private const double PositionMoveCost = 0.3;
@@ -177,10 +192,39 @@ public static class FingeringAssignments
         }
 
         var states = moments.Select(moment => Fingerings(moment.Pitches.Length, isRightHand)).ToList();
+        var (path, _) = Search(moments, states, isRightHand, window, templates: null);
+        var earlierWins = RepeatTemplates(moments, path, window, isLaterPreferred: false);
+        if (earlierWins.Any(template => template >= 0))
+        {
+            // On a tie the earlier occurrence (entered from outside) or the later one (entered from the
+            // repeat itself) sets the pattern; keep whichever plays more easily overall.
+            var earlier = Search(moments, states, isRightHand, window, earlierWins);
+            var later = Search(moments, states, isRightHand, window,
+                RepeatTemplates(moments, path, window, isLaterPreferred: true));
+            path = later.Total < earlier.Total ? later.Path : earlier.Path;
+        }
+
+        for (int m = 0; m < moments.Count; m++)
+        {
+            for (int k = 0; k < moments[m].Pitches.Length; k++)
+            {
+                foreach (int note in moments[m].Notes[k])
+                {
+                    fingers[note] = states[m][path[m]][k];
+                }
+            }
+        }
+    }
+
+    /// <summary>The cheapest chain of fingerings; <paramref name="templates"/> pulls repeats towards one fingering.</summary>
+    private static (int[] Path, double Total) Search(List<Moment> moments, List<List<int[]>> states, bool isRightHand, long window,
+        int[]? templates)
+    {
         var totals = new double[moments.Count][];
         var previousState = new int[moments.Count][];
 
-        totals[0] = states[0].Select(state => ShapeCost(moments[0].Pitches, state, isRightHand)).ToArray();
+        totals[0] = states[0].Select((state, s) => ShapeCost(moments[0].Pitches, state, isRightHand) +
+                                                   TemplateCost(templates, 0, s)).ToArray();
         previousState[0] = new int[states[0].Count];
 
         for (int m = 1; m < moments.Count; m++)
@@ -196,7 +240,7 @@ public static class FingeringAssignments
             for (int s = 0; s < states[m].Count; s++)
             {
                 var toFingers = states[m][s];
-                double shape = ShapeCost(to.Pitches, toFingers, isRightHand) +
+                double shape = ShapeCost(to.Pitches, toFingers, isRightHand) + TemplateCost(templates, m, s) +
                                (!isRightHand && IsBassDrop(moments, m) && toFingers[0] != MaxFinger ? BassFingerCost : 0);
                 double best = double.MaxValue;
                 for (int p = 0; p < states[m - 1].Count; p++)
@@ -220,19 +264,65 @@ public static class FingeringAssignments
             }
         }
 
-        int state = Array.IndexOf(totals[^1], totals[^1].Min());
-        for (int m = moments.Count - 1; m >= 0; m--)
+        var path = new int[moments.Count];
+        double cheapest = totals[^1].Min();
+        path[^1] = Array.IndexOf(totals[^1], cheapest);
+        for (int m = moments.Count - 1; m > 0; m--)
         {
-            for (int k = 0; k < moments[m].Pitches.Length; k++)
+            path[m - 1] = previousState[m][path[m]];
+        }
+
+        return (path, cheapest);
+    }
+
+    /// <summary>Whether a key of moment <paramref name="m"/> is still down when the next moment starts.</summary>
+    private static bool IsHeldIntoNext(List<Moment> moments, int m, long end, long window) =>
+        m + 1 < moments.Count && end > moments[m + 1].Time + window;
+
+    private static double TemplateCost(int[]? templates, int m, int state) =>
+        templates != null && templates[m] >= 0 && templates[m] != state ? RepeatDeviationCost : 0;
+
+    /// <summary>
+    /// For every moment inside a passage that comes back (the same keys in the same rhythm for
+    /// <see cref="RepeatLength"/> moments), the fingering most of its occurrences got; -1 elsewhere.
+    /// A learner who memorised bar 9 should be told the same in bar 13.
+    /// </summary>
+    private static int[] RepeatTemplates(List<Moment> moments, int[] path, long window, bool isLaterPreferred)
+    {
+        var group = Enumerable.Range(0, moments.Count).ToArray();
+        var firstStart = new Dictionary<string, int>();
+        for (int m = 0; m + RepeatLength <= moments.Count; m++)
+        {
+            string signature = string.Join(";", Enumerable.Range(m, RepeatLength).Select(t =>
+                $"{string.Join(",", moments[t].Pitches)}@{moments[t].Time - moments[m].Time}" +
+                $"~{string.Join("", moments[t].Ends.Select(end => IsHeldIntoNext(moments, t, end, window) ? 1 : 0))}"));
+            if (!firstStart.TryGetValue(signature, out int first))
             {
-                foreach (int note in moments[m].Notes[k])
-                {
-                    fingers[note] = states[m][state][k];
-                }
+                firstStart[signature] = m;
+                continue;
             }
 
-            state = previousState[m][state];
+            // The last moment of a repeat stays free: how it is left depends on what follows.
+            for (int t = 0; t < RepeatLength - 1; t++)
+            {
+                group[m + t] = group[first + t];
+            }
         }
+
+        var templates = Enumerable.Repeat(-1, moments.Count).ToArray();
+        foreach (var members in Enumerable.Range(0, moments.Count).GroupBy(m => group[m]).Where(g => g.Count() > 1))
+        {
+            int common = members.GroupBy(m => path[m])
+                .OrderByDescending(votes => votes.Count())
+                .ThenBy(votes => isLaterPreferred ? -votes.Max() : votes.Min())
+                .First().Key;
+            foreach (int m in members)
+            {
+                templates[m] = common;
+            }
+        }
+
+        return templates;
     }
 
     private static bool IsBassDrop(List<Moment> moments, int m)
@@ -348,7 +438,7 @@ public static class FingeringAssignments
         double cost = 0;
         for (int k = 0; k < pitches.Length; k++)
         {
-            cost += FingerCost(pitches[k], fingers[k]);
+            cost += FingerCost(pitches[k], fingers[k], pitches.Length > 1);
             if (k > 0)
             {
                 double restingGap = Math.Abs(RestingOffsets[fingers[k] - 1] - RestingOffsets[fingers[k - 1] - 1]);
@@ -358,6 +448,9 @@ public static class FingeringAssignments
             for (int j = k + 1; j < pitches.Length; j++)
             {
                 cost += SpanCost(fingers[k], pitches[k], fingers[j], pitches[j], isRightHand);
+                bool isWhiteOctaveOnRing = Math.Abs(pitches[j] - pitches[k]) >= 12 && !IsBlack(pitches[j]) &&
+                                           !IsBlack(pitches[k]) && fingers[k] * fingers[j] == 4;
+                cost += isWhiteOctaveOnRing ? WhiteOctaveRingCost : 0;
             }
         }
 
@@ -373,11 +466,21 @@ public static class FingeringAssignments
         int[] toPitches, int[] toFingers, bool isRightHand)
     {
         bool isChordMove = fromPitches.Length > 1 || toPitches.Length > 1;
-        double cost = 0;
+        bool isParallelBlock = isChordMove && IsSameShape(fromPitches, toPitches);
+        double cost = 0, slideCost = 0;
         for (int i = 0; i < fromPitches.Length; i++)
         {
             for (int j = 0; j < toPitches.Length; j++)
             {
+                if (isChordMove && !isParallelBlock && !isHeld[i] && !isReleased[i] &&
+                    IsSlide(fromFingers[i], fromPitches[i], toFingers[j], toPitches[j]))
+                {
+                    // One finger stepping into or out of a chord breaks the legato like it does in a melody,
+                    // so it is charged in full rather than averaged away over the chord's other keys.
+                    slideCost += SameFingerCost;
+                    continue;
+                }
+
                 cost += isHeld[i]
                     ? HeldCost(fromFingers[i], fromPitches[i], toFingers[j], toPitches[j], isRightHand)
                     : StepCost(fromFingers[i], fromPitches[i], toFingers[j], toPitches[j], isRightHand, isChordMove,
@@ -385,8 +488,16 @@ public static class FingeringAssignments
             }
         }
 
-        return cost / (fromPitches.Length * toPitches.Length);
+        return cost / (fromPitches.Length * toPitches.Length) + slideCost;
     }
+
+    private static bool IsSlide(int fromFinger, int fromPitch, int toFinger, int toPitch) =>
+        fromFinger == toFinger && fromPitch != toPitch && Math.Abs(toPitch - fromPitch) <= SlideReach;
+
+    /// <summary>Chords with the same intervals move as a block (parallel octaves, sixths, triads).</summary>
+    private static bool IsSameShape(int[] fromPitches, int[] toPitches) =>
+        fromPitches.Length == toPitches.Length &&
+        fromPitches.Select(pitch => pitch - fromPitches[0]).SequenceEqual(toPitches.Select(pitch => pitch - toPitches[0]));
 
     /// <summary>The hand rests where its thumb would sit; moving that spot costs per semitone.</summary>
     private static double PositionCost(int[] fromPitches, int[] fromFingers, int[] toPitches, int[] toFingers,
@@ -425,7 +536,8 @@ public static class FingeringAssignments
     {
         if (fromPitch == toPitch)
         {
-            return fromFinger == toFinger ? 0 : RepeatedKeyChangeCost;
+            // After a release the key is struck afresh, by whichever finger the next position needs.
+            return fromFinger == toFinger || isReleased ? 0 : RepeatedKeyChangeCost;
         }
 
         int distance = Math.Abs(toPitch - fromPitch);
@@ -466,12 +578,13 @@ public static class FingeringAssignments
         }
 
         // A thumb pass is judged by its own comfort limit, not by how cramped an uncrossed pair would be.
-        cost += ThumbPassCost + PassingFingerCost(highFinger);
+        cost += ThumbPassCost + PassingFingerCost(highFinger, highPitch);
         return IsBlack(highPitch) && !IsBlack(lowPitch) ? cost - BlackOverWhitePassDiscount : cost;
     }
 
-    private static double PassingFingerCost(int finger) =>
-        finger switch { 2 => IndexThumbPassCost, 4 => RingThumbPassCost, _ => 0 };
+    /// <summary>The ring finger crosses onto a black key as easily as the middle finger (B flat and E flat on 4).</summary>
+    private static double PassingFingerCost(int finger, int pitch) =>
+        finger switch { 2 => IndexThumbPassCost, 4 when !IsBlack(pitch) => RingThumbPassCost, _ => 0 };
 
     /// <summary>Only the index, middle and ring fingers pass over the thumb; the little finger never does.</summary>
     private static bool CanPassThumb(int lowFinger, int highFinger) => lowFinger == 1 && highFinger is 2 or 3 or 4;
@@ -492,11 +605,13 @@ public static class FingeringAssignments
 
         var (thumb, other) = handStep > 0 ? (toFinger, fromFinger) : (fromFinger, toFinger);
         bool isThumbPass = CanPassThumb(thumb, other) && distance <= WidestThumbPass;
-        return isThumbPass ? ThumbPassShiftCost + PassingFingerCost(other) : WrongOrderShiftCost;
+        int otherPitch = handStep > 0 ? fromPitch : toPitch;
+        return isThumbPass ? ThumbPassShiftCost + PassingFingerCost(other, otherPitch) : WrongOrderShiftCost;
     }
 
-    private static double FingerCost(int pitch, int finger) =>
-        (finger == 4 ? WeakFingerCost : 0) + (finger == 1 && IsBlack(pitch) ? ThumbOnBlackCost : 0);
+    private static double FingerCost(int pitch, int finger, bool isInChord) =>
+        (finger == 4 ? WeakFingerCost : 0) +
+        (finger == 1 && IsBlack(pitch) ? (isInChord ? ThumbOnBlackInChordCost : ThumbOnBlackCost) : 0);
 
     /// <summary>The thumb or little finger on a black key is worse when the neighbouring key is white.</summary>
     private static double BlackKeyContextCost(int finger, int pitch, int neighbourPitch) =>
@@ -511,7 +626,7 @@ public static class FingeringAssignments
 
         Set(1, 2, -5, -3, 1, 5, 8, 10);
         Set(1, 3, -4, -2, 3, 7, 10, 12);
-        Set(1, 4, -3, -1, 5, 9, 12, 14);
+        Set(1, 4, -3, -2, 5, 9, 12, 14); // Parncutt's MinComf is -1; 4 crosses a whole tone (B flat to C) easily.
         Set(1, 5, -1, 1, 7, 10, 13, 15);
         Set(2, 3, 1, 1, 1, 3, 3, 5); // Parncutt's MaxRel is 2; a minor third on 2-3 is a relaxed shape.
         Set(2, 4, 1, 1, 3, 4, 5, 7);

@@ -1,0 +1,249 @@
+using Melanchall.DryWetMidi.Interaction;
+using Openthesia.Core.Midi;
+using Xunit;
+
+namespace Openthesia.Tests;
+
+/// <summary>
+/// Fingering of passages quoted by the round-2 critic review, with the rhythm of the real files
+/// (scaled to 480 ticks per quarter note), plus a snapshot that pins the whole cost model.
+/// </summary>
+public class FingeringPassagesTests
+{
+    private const int Tpq = MidiBuilder.TicksPerQuarterNote;
+    private const int Eighth = Tpq / 2, Sixteenth = Tpq / 4;
+
+    [Fact]
+    public void Does_not_slide_the_left_little_finger_from_a_bass_into_the_chord_above()
+    {
+        // Sadness and Sorrow (Hard), left hand bar 18: was C2:5 G3:5 C4:5/E4:3/G4:1, D2/D3 A3:5 D4:5/F#4:3/A4:1.
+        var notes = new List<Note>
+        {
+            N(36, 0, 235), N(55, 240, 235), N(60, 480, 235), N(64, 480, 235), N(67, 480, 235),
+            N(38, 960, 235), N(50, 960, 235), N(57, 1200, 235), N(62, 1440, 235), N(66, 1440, 235), N(69, 1440, 235),
+        };
+
+        var fingers = Left(notes);
+
+        Assert.Equal([5, 5, 4, 2, 1], fingers.Take(5));
+        Assert.Equal([4, 2, 1], fingers.Skip(8));
+    }
+
+    [Fact]
+    public void Does_not_slide_one_finger_from_a_held_octave_to_the_next_sixteenth()
+    {
+        // Children (Long), left hand bar 49: F4 + held F5, then G4 G#4 C5 in 16ths; was 5/1 5 4 2.
+        var notes = new List<Note>();
+        for (int beat = 0; beat < 2; beat++)
+        {
+            long t = beat * Tpq;
+            notes.AddRange([N(65, t, 120), N(77, t, beat == 0 ? 2880 : 480), N(67, t + 112, 120), N(68, t + 240, 120), N(72, t + 360, 120)]);
+        }
+
+        var fingers = Left(notes);
+
+        Assert.Equal([5, 1, 4, 3, 2], fingers.Take(5));
+    }
+
+    [Fact]
+    public void Does_not_step_down_on_the_little_finger_into_a_right_hand_chord()
+    {
+        // Sadness and Sorrow (Easy), right hand bars 33-34: A5:5, then A4/D5/G5 with G5 on 5 again.
+        var notes = new List<Note>
+        {
+            N(72, 0, 475), N(76, 0, 475), N(81, 0, 475), N(72, 480, 680), N(76, 480, 680),
+            N(72, 1200, 235), N(76, 1440, 235), N(81, 1680, 235),
+            N(69, 1920, 835), N(74, 1920, 835), N(79, 1920, 835),
+            N(78, 2880, 235), N(79, 3120, 235), N(81, 3360, 235), N(74, 3600, 235),
+        };
+
+        var fingers = Right(notes);
+
+        Assert.Equal(5, fingers[7]);
+        Assert.Equal([1, 2, 4], fingers.Skip(8).Take(3));
+    }
+
+    [Fact]
+    public void Does_not_step_off_a_chord_on_the_same_finger_a_sixteenth_later()
+    {
+        // Sadness and Sorrow (Hard), right hand bar 13: G4 held + B4 + F#5, then E5 a 16th later; was F#5:5 E5:5.
+        var notes = new List<Note> { N(67, 0, 1320), N(71, 0, 115), N(78, 0, 115), N(76, 120, 115), N(71, 240, 1080) };
+
+        var fingers = Right(notes);
+
+        Assert.Equal(5, fingers[2]);
+        Assert.Equal(4, fingers[3]);
+    }
+
+    [Fact]
+    public void Starts_a_repeated_key_after_a_rest_in_the_position_that_follows()
+    {
+        // Sadness and Sorrow (Easy), right hand bars 18-22: the chorus entry after a held E5 and a rest.
+        int[] pitches = [79, 78, 79, 81, 74, 76, 76, 78, 79, 81, 83, 76, 79, 78, 76];
+        int[] starts = [0, 192, 240, 288, 336, 384, 1008, 1056, 1104, 1152, 1200, 1248, 1296, 1392, 1536];
+        int[] lengths = [191, 47, 47, 47, 47, 196, 47, 47, 47, 47, 47, 47, 95, 143, 172];
+        var notes = pitches.Select((pitch, i) => N(pitch, starts[i] * 5, lengths[i] * 5)).ToList();
+
+        var fingers = Right(notes);
+
+        Assert.Equal([1, 2, 3, 4, 5, 1, 3, 2, 1], fingers.Skip(6));
+    }
+
+    [Fact]
+    public void Plays_a_white_key_octave_line_on_1_5_and_keeps_4_for_the_black_key()
+    {
+        // Sadness and Sorrow (Hard), right hand bars 11 and 15: was G 1-4, F# 1-4, G 1-4.
+        var notes = new[] { 67, 66, 67, 69, 62 }
+            .SelectMany((low, i) => new[] { N(low, i * Eighth, Eighth - 5), N(low + 12, i * Eighth, Eighth - 5) })
+            .ToList();
+
+        var fingers = Right(notes);
+
+        Assert.All([0, 2, 4, 6, 8], i => Assert.Equal(1, fingers[i]));
+        Assert.All([1, 5, 7, 9], i => Assert.Equal(5, fingers[i]));
+        Assert.Contains(fingers[3], new[] { 4, 5 });
+    }
+
+    [Fact]
+    public void Plays_a_held_white_key_octave_on_1_5()
+    {
+        // Love Story x Golden Brown, right hand bar 25: A4/A5 on 1-4.
+        Assert.Equal([1, 5], Right([N(69, 0, 1900), N(81, 0, 1900)]));
+    }
+
+    [Fact]
+    public void Starts_a_d_flat_major_scale_on_the_second_finger()
+    {
+        Assert.Equal([2, 3, 1, 2, 3, 4, 1, 2], Right(Line(61, 63, 65, 66, 68, 70, 72, 73)));
+    }
+
+    [Fact]
+    public void Starts_an_e_flat_major_scale_on_the_third_finger()
+    {
+        Assert.Equal([3, 1, 2, 3, 4, 1, 2, 3], Right(Line(63, 65, 67, 68, 70, 72, 74, 75)));
+    }
+
+    [Fact]
+    public void Starts_a_left_hand_b_flat_major_scale_on_the_third_finger()
+    {
+        Assert.Equal([3, 2, 1, 4, 3, 2, 1, 3], Left(Line(46, 48, 50, 51, 53, 55, 57, 58)));
+    }
+
+    [Fact]
+    public void Keeps_the_thumb_off_black_keys_between_white_ones()
+    {
+        // Love Story x Golden Brown (Easy) RH bar 14, Children (Long) RH bars 12-13, an F minor line.
+        AssertNoThumbOnBlack(Line(75, 70, 70, 72, 73));
+        AssertNoThumbOnBlack(Line(79, 79, 79, 79, 73, 72));
+        AssertNoThumbOnBlack(Line(72, 73, 72, 70, 68, 67, 65));
+    }
+
+    [Fact]
+    public void Fingers_two_identical_bars_alike_whatever_comes_before()
+    {
+        // Love Story x Golden Brown, right hand bars 9 and 13: was 1 3 5 1 3 5 2, then 2 3 5 2 3 5 2.
+        var bar = new List<(int Pitch, long Start, long Length)>
+        {
+            (69, 0, 287), (72, 288, 479), (76, 288, 479), (69, 768, 191), (72, 960, 287), (76, 960, 287), (69, 1248, 191),
+        };
+        var notes = bar.Select(n => N(n.Pitch, n.Start, n.Length)).ToList();
+        notes.AddRange(new[] { 79, 77, 76, 74 }.Select((pitch, i) => N(pitch, 1920 + i * Tpq, Tpq)));
+        notes.AddRange(bar.Select(n => N(n.Pitch, 3840 + n.Start, n.Length)));
+
+        var fingers = Right(notes);
+
+        Assert.Equal([1, 3, 5, 1, 3, 5, 1], fingers.Take(7));
+        Assert.Equal(fingers.Take(7), fingers.Skip(11));
+    }
+
+    [Fact]
+    public void Fingers_a_repeated_four_bar_loop_alike_and_leaves_its_last_note_free_for_what_follows()
+    {
+        // Love Story x Golden Brown, right hand bars 9-17 in 9/8: was A4:1 ... in bar 9 but A4:2 ... in bar 13
+        // (after G4:1), and G4:1 sliding to the A4/A5 octave in bar 17.
+        const int unit = Eighth;
+        var notes = new List<Note>();
+        long bar = 0;
+        void Arpeggio(int root, int third, int fifth)
+        {
+            notes.AddRange([N(root, bar, 2 * unit - 5), N(third, bar + 2 * unit, 3 * unit - 5), N(fifth, bar + 2 * unit, 3 * unit - 5),
+                N(root, bar + 5 * unit, unit - 5), N(third, bar + 6 * unit, 2 * unit - 5), N(fifth, bar + 6 * unit, 2 * unit - 5),
+                N(root, bar + 8 * unit, unit - 5)]);
+            bar += 9 * unit;
+        }
+
+        void Chords(int root, int third, int fifth)
+        {
+            notes.AddRange([N(root, bar, 3 * unit - 5), N(third, bar + 3 * unit, 3 * unit - 5), N(fifth, bar + 3 * unit, 3 * unit - 5),
+                N(third, bar + 6 * unit, 3 * unit - 5), N(fifth, bar + 6 * unit, 3 * unit - 5)]);
+            bar += 9 * unit;
+        }
+
+        for (int loop = 0; loop < 2; loop++)
+        {
+            Arpeggio(69, 72, 76);
+            Chords(64, 67, 71);
+            Arpeggio(65, 69, 72);
+            Arpeggio(67, 71, 74);
+        }
+
+        notes.AddRange([N(69, bar, 11 * unit), N(81, bar, 11 * unit)]);
+
+        var fingers = Right(notes);
+
+        // The last G4 of each loop is left as what follows needs: the next loop or the octave.
+        int loopLength = (notes.Count - 2) / 2;
+        Assert.Equal(fingers.Take(loopLength - 1), fingers.Skip(loopLength).Take(loopLength - 1));
+        Assert.Equal([1, 5], fingers.TakeLast(2));
+        Assert.NotEqual(1, fingers[^3]);
+    }
+
+    [Fact]
+    public void Pins_the_fingering_of_real_excerpts_to_the_version()
+    {
+        // A cost change shows up here: when it changes this output on purpose, bump
+        // FingeringAssignments.Version (saved suggestions are then redone) and add the new snapshot.
+        var snapshots = new Dictionary<int, string>
+        {
+            [3] = "434512123451321|55421515421|123123412312345|543214321321321",
+        };
+
+        Assert.True(snapshots.ContainsKey(FingeringAssignments.Version),
+            $"No snapshot for version {FingeringAssignments.Version}; output: {Snapshot()}");
+        Assert.Equal(snapshots[FingeringAssignments.Version], Snapshot());
+        Assert.Equal(snapshots.Count, snapshots.Values.Distinct().Count());
+    }
+
+    private static string Snapshot()
+    {
+        int[] pitches = [79, 78, 79, 81, 74, 76, 76, 78, 79, 81, 83, 76, 79, 78, 76];
+        int[] starts = [0, 192, 240, 288, 336, 384, 1008, 1056, 1104, 1152, 1200, 1248, 1296, 1392, 1536];
+        var chorus = pitches.Select((pitch, i) => N(pitch, starts[i] * 5, 47 * 5)).ToList();
+        var bass = new List<Note>
+        {
+            N(36, 0, 235), N(55, 240, 235), N(60, 480, 235), N(64, 480, 235), N(67, 480, 235),
+            N(38, 960, 235), N(50, 960, 235), N(57, 1200, 235), N(62, 1440, 235), N(66, 1440, 235), N(69, 1440, 235),
+        };
+        var scale = Line(60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84);
+        return $"{string.Join("", Right(chorus))}|{string.Join("", Left(bass))}|{string.Join("", Right(scale))}|{string.Join("", Left(scale))}";
+    }
+
+    private static void AssertNoThumbOnBlack(List<Note> notes)
+    {
+        var fingers = Right(notes);
+        int[] black = [1, 3, 6, 8, 10];
+        Assert.All(Enumerable.Range(0, notes.Count).Where(i => black.Contains(notes[i].NoteNumber % 12)),
+            i => Assert.True(fingers[i] != 1, $"Thumb on black key {notes[i].NoteNumber} in [{string.Join(",", fingers)}]."));
+    }
+
+    private static Note N(int pitch, long start, long length) => MidiBuilder.Note(pitch, start, length);
+
+    private static List<Note> Line(params int[] pitches) =>
+        pitches.Select((pitch, i) => N(pitch, i * Tpq, Tpq)).ToList();
+
+    private static List<int> Right(List<Note> notes) =>
+        FingeringAssignments.Assign(notes, Enumerable.Repeat(true, notes.Count).ToList(), ticksPerQuarterNote: Tpq);
+
+    private static List<int> Left(List<Note> notes) =>
+        FingeringAssignments.Assign(notes, Enumerable.Repeat(false, notes.Count).ToList(), ticksPerQuarterNote: Tpq);
+}
