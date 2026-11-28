@@ -1298,9 +1298,9 @@ public class SettingsWindow : ImGuiWindow
     }
 
     /// <summary>
-    /// The group label one baked size above <see cref="Cards.Label"/>: settings pages are long lists
-    /// scanned by their groups, and the 12 px label read too small there. Letters are tracked by hand
-    /// (0.08em) because only the 12 px label font is baked with tracking.
+    /// The settings group label: 15 px mono, tracked by hand (0.08em), in the label colour. Settings
+    /// pages are long lists scanned by their groups, and the label had to read at a glance there
+    /// before <see cref="Cards.Label"/> itself grew; it is drawn here so its spacing stays fixed.
     /// </summary>
     private static void GroupLabel(Vector2 position, string text)
     {
