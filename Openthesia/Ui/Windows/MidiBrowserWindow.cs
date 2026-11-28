@@ -194,21 +194,26 @@ public class MidiBrowserWindow : ImGuiWindow
         using (AutoFont _ = new(FontController.Font16_Icon12))
         {
             // The folder's own name is what tells two folders apart; the full path is on hover.
-            var folders = MidiPathsManager.MidiPaths;
-            var labels = ScreenText.FolderLabels(folders, _homeFolder);
-            for (int index = 0; index < folders.Count; index++)
+            // Name first, where it lives under it: two folders called "midi" stay apart without a hover.
+            foreach (var folder in MidiPathsManager.MidiPaths)
             {
-                string folder = folders[index];
                 var at = new Vector2(origin.X + padding.X + U(14), y);
-                Cards.Text(at, $"{FontAwesome6.Folder}   {Trim(labels[index], rowWidth - U(40))}",
+                Cards.Text(at, $"{FontAwesome6.Folder}   {Trim(ScreenText.FolderName(folder), rowWidth - U(40))}",
                     Palette.Secondary);
 
-                if (ImGui.IsMouseHoveringRect(at - new Vector2(U(4)), at + new Vector2(rowWidth, U(26))))
+                float nameIndent = ImGui.CalcTextSize($"{FontAwesome6.Folder}   ").X;
+                using (AutoFont small = new(FontController.GetFontOfSize(15)))
+                {
+                    Cards.Text(new Vector2(at.X + nameIndent, at.Y + U(22)),
+                        Trim(ScreenText.FolderParent(folder, _homeFolder), rowWidth - U(40) - nameIndent), Palette.Tertiary);
+                }
+
+                if (ImGui.IsMouseHoveringRect(at - new Vector2(U(4)), at + new Vector2(rowWidth, U(42))))
                 {
                     ImGui.SetTooltip(CompactPath(folder));
                 }
 
-                y += U(38);
+                y += U(52);
             }
         }
 
@@ -270,7 +275,7 @@ public class MidiBrowserWindow : ImGuiWindow
         }
 
         Cards.Text(new Vector2(x + U(21), textY), label, selected ? Palette.Text : Palette.Secondary);
-        Cards.Mono(new Vector2(origin.X + width - U(14) - U(24), textY + U(1)), $"{count}", Palette.Tertiary);
+        Cards.Mono(new Vector2(origin.X + width - U(14) - U(24), textY), $"{count}", Palette.Label, 15);
     }
 
     private void DrawList(Vector2 origin, float width, IReadOnlyList<string> files)
@@ -437,7 +442,9 @@ public class MidiBrowserWindow : ImGuiWindow
 
         if (MidiDurations.For(filePath) is { } length)
         {
-            Cards.Mono(new Vector2(left + U(400), middle - U(8)), $"{length:m\\:ss}", Palette.Secondary, 13);
+            using AutoFont rowText = new(FontController.GetFontOfSize(15));
+            Cards.Text(new Vector2(left + U(400), middle - ImGui.GetTextLineHeight() / 2), $"{length:m\\:ss}",
+                Palette.Secondary);
         }
 
         // An unplayed piece has no progress to draw; a dash says so without five identical empty tracks.
@@ -449,15 +456,17 @@ public class MidiBrowserWindow : ImGuiWindow
             Cards.Ribbon(new Vector2(ribbonLeft, middle - U(4)), new Vector2(MathF.Max(U(60), ribbonRight - ribbonLeft), U(8)),
                 ribbon, U(3));
         }
+        else
+        {
+            // Said once, in the progress column, instead of a dash under every figure.
+            using AutoFont rowText = new(FontController.GetFontOfSize(15));
+            Cards.Text(new Vector2(ribbonLeft, middle - ImGui.GetTextLineHeight() / 2), "Not played yet", Palette.Tertiary);
+        }
 
         if (score != null)
         {
             using AutoFont mono = new(FontController.Mono(15));
             Cards.TextRight(right - U(150), middle - U(10), $"{score.BestAccuracy * 100:0}%", Palette.Text);
-        }
-        else
-        {
-            DrawDash(right - U(150), middle);
         }
 
         var runs = ScoreBook.RunsFor(filePath);
@@ -466,17 +475,6 @@ public class MidiBrowserWindow : ImGuiWindow
             using AutoFont body = new(FontController.GetFontOfSize(15));
             Cards.TextRight(right, middle - U(10), Ago(runs[^1].StartedUtc.ToLocalTime()), Palette.Secondary);
         }
-        else
-        {
-            DrawDash(right, middle);
-        }
-    }
-
-    /// <summary>A short rule ending at <paramref name="right"/>: "no value", drawn, since the fonts carry no em dash.</summary>
-    private void DrawDash(float right, float middle)
-    {
-        ImGui.GetWindowDrawList().AddLine(new Vector2(right - U(12), middle), new Vector2(right, middle),
-            Palette.U32(ImGuiTheme.HtmlToVec4("#5A606A")), U(1.5f));
     }
 
     private void DrawDetail(Vector2 origin, float width)
@@ -542,7 +540,7 @@ public class MidiBrowserWindow : ImGuiWindow
             meta.Add(($"{score.Attempts} TRIES", Palette.Label));
         }
 
-        Cards.MetaRow(new Vector2(left, y), meta, 12);
+        Cards.MetaRow(new Vector2(left, y), meta, 15);
         y += U(34);
 
         double hours = runs.Sum(run => run.Seconds) / 3600;
@@ -605,7 +603,7 @@ public class MidiBrowserWindow : ImGuiWindow
         Cards.Meter(new Vector2(origin.X + labelWidth, origin.Y + U(6)), new Vector2(barWidth, U(6)),
             accuracy ?? 0, color);
 
-        using (AutoFont mono = new(FontController.Mono(12)))
+        using (AutoFont mono = new(FontController.Mono(15)))
         {
             Cards.TextRight(origin.X + width, origin.Y + U(1),
                 accuracy is { } graded ? $"{graded * 100:0}%" : "--",
