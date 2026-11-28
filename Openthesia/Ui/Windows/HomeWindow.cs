@@ -158,7 +158,7 @@ public class HomeWindow : ImGuiWindow
         string arrow = FontAwesome6.ArrowRight;
         string chevron = FontAwesome6.ChevronRight;
 
-        using AutoFont body = new(FontController.GetFontOfSize(13));
+        using AutoFont body = new(FontController.GetFontOfSize(15));
 
         float dot = U(7);
         float gap = U(8);
@@ -237,7 +237,7 @@ public class HomeWindow : ImGuiWindow
             meta.Add(($"{rough} STILL ROUGH", Palette.Warning));
         }
 
-        Cards.MetaRow(new Vector2(origin.X + padding.X, origin.Y + U(122)), meta);
+        Cards.MetaRow(new Vector2(origin.X + padding.X, origin.Y + U(122)), meta, 15);
 
         Cards.Ribbon(new Vector2(origin.X + padding.X, origin.Y + U(158)),
             new Vector2(size.X - padding.X * 2, U(14)), piece.SectionRibbon, U(4));
@@ -389,7 +389,7 @@ public class HomeWindow : ImGuiWindow
             streakX += ImGui.CalcTextSize(FontAwesome6.Fire).X + U(9);
         }
 
-        using (AutoFont mono = new(FontController.Mono(12)))
+        using (AutoFont mono = new(FontController.Label))
         {
             Cards.Text(new Vector2(streakX, streakY),
                 _streakDays == 0 ? "NO STREAK YET" : $"{_streakDays} DAY STREAK",
@@ -421,7 +421,7 @@ public class HomeWindow : ImGuiWindow
 
             // A practised day says so with a tick as well as the fill.
             string text = practised ? $"{FontAwesome6.Check} {ScreenText.DayShort(date)}" : ScreenText.DayShort(date);
-            using AutoFont label = new(FontController.GetFontOfSize(isToday ? 15 : 13));
+            using AutoFont label = new(FontController.GetFontOfSize(isToday ? 17 : 15));
             var textSize = ImGui.CalcTextSize(text);
             drawList.AddText(min + (max - min) / 2 - textSize / 2,
                 Palette.U32(practised ? Palette.OnClean : Palette.Secondary), text);
@@ -505,20 +505,25 @@ public class HomeWindow : ImGuiWindow
 
             var inner = at + new Vector2(U(18), U(16));
 
-            using (AutoFont mono = new(FontController.Mono(12)))
+            using (AutoFont mono = new(FontController.Label))
             {
                 Cards.Text(inner, $"BARS {spot.FirstBar}-{spot.LastBar}", Palette.Warning);
             }
 
+            // The figure says what it measures: "50% right", then the wrong notes beside it.
+            float figureRight;
             using (AutoFont mono = new(FontController.Mono(19)))
             {
-                Cards.Text(new Vector2(inner.X, inner.Y + U(24)), $"{spot.Accuracy * 100:0}%", Palette.Text);
+                string figure = ScreenText.AccuracyRight(spot.Accuracy);
+                Cards.Text(new Vector2(inner.X, inner.Y + U(24)), figure, Palette.Text);
+                figureRight = inner.X + ImGui.CalcTextSize(figure).X;
             }
 
-            using (AutoFont small = new(FontController.GetFontOfSize(13)))
+            using (AutoFont small = new(FontController.GetFontOfSize(15)))
             {
-                Cards.Text(new Vector2(inner.X + U(70), inner.Y + U(30)), $"{spot.WrongNotes} wrong last pass",
-                    Palette.Tertiary);
+                Cards.Text(new Vector2(figureRight + U(12), inner.Y + U(28)),
+                    Trim($"· {spot.WrongNotes} wrong last pass", at.X + cardWidth - U(60) - figureRight),
+                    Palette.Secondary);
             }
 
             // The per-card drill, visible rather than only on hover.
@@ -617,7 +622,7 @@ public class HomeWindow : ImGuiWindow
             Cards.Ribbon(new Vector2(inner.X, at.Y + U(56)), new Vector2(cardWidth - U(40), U(8)),
                 piece.SectionRibbon, U(3));
 
-            using (AutoFont small = new(FontController.GetFontOfSize(13)))
+            using (AutoFont small = new(FontController.GetFontOfSize(15)))
             {
                 Cards.Text(new Vector2(inner.X, at.Y + cardHeight - U(36)),
                     ScreenText.RecentLine(piece.BestAccuracy, piece.LastPlayedLocal, DateTime.Now), Palette.Secondary);
