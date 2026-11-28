@@ -124,16 +124,21 @@ public class SessionSummaryWindow : ImGuiWindow
         DrawHeadline(new Vector2(left, y), width);
         y += U(130);
 
-        float chartHeight = U(300);
+        float chartHeight = U(260);
         DrawChart(run, new Vector2(left, y), new Vector2(width, chartHeight));
         y += chartHeight + U(30);
 
         float gap = U(26);
         float sectionsWidth = (width - gap) * 0.55f;
-        float bottom = _io.DisplaySize.Y - U(56) - y;
+        float actionsHeight = U(52);
+        float room = _io.DisplaySize.Y - U(56) - actionsHeight - gap - y;
 
-        DrawSections(run, new Vector2(left, y), new Vector2(sectionsWidth, bottom));
-        DrawRightColumn(new Vector2(left + sectionsWidth + gap, y), new Vector2(width - sectionsWidth - gap, bottom));
+        // Both columns hug their content; the actions follow whichever ends lower.
+        float sectionsHeight = DrawSections(run, new Vector2(left, y), new Vector2(sectionsWidth, room));
+        float rightHeight = DrawRightColumn(new Vector2(left + sectionsWidth + gap, y),
+            new Vector2(width - sectionsWidth - gap, room));
+
+        DrawActions(new Vector2(left, y + MathF.Max(sectionsHeight, rightHeight) + gap), width, actionsHeight);
     }
 
     private void DrawHeadline(Vector2 origin, float width)
@@ -148,8 +153,18 @@ public class SessionSummaryWindow : ImGuiWindow
 
         float right = origin.X + width;
 
-        DrawDelta(right, origin.Y, "vs. last session", _lastSessionBest);
-        DrawDelta(right - U(230), origin.Y, "vs. your best", _bestBeforeToday);
+        if (_lastSessionBest == null && _bestBeforeToday == null)
+        {
+            // Two empty comparisons said "first time" twice; one line says it once.
+            Cards.Label(new Vector2(right - U(200), origin.Y), "compared");
+            using AutoFont body = new(FontController.GetFontOfSize(17));
+            Cards.Text(new Vector2(right - U(200), origin.Y + U(28)), "First run of this piece", Palette.Secondary);
+        }
+        else
+        {
+            DrawDelta(right, origin.Y, "vs. last session", _lastSessionBest);
+            DrawDelta(right - U(230), origin.Y, "vs. your best", _bestBeforeToday);
+        }
 
         Cards.Label(new Vector2(right - U(560), origin.Y), "best run today");
 
@@ -167,12 +182,12 @@ public class SessionSummaryWindow : ImGuiWindow
         if (against is not { } previous)
         {
             using AutoFont body = new(FontController.GetFontOfSize(17));
-            Cards.Text(new Vector2(right - U(200), top + U(28)), "first time", Palette.Tertiary);
+            Cards.Text(new Vector2(right - U(200), top + U(28)), "first time", Palette.Secondary);
             return;
         }
 
         float delta = (_bestToday - previous) * 100;
-        var color = delta > 0.5f ? Palette.Clean : delta < -0.5f ? Palette.RoughText : Palette.Secondary;
+        var color = delta > 0.5f ? Palette.Clean : delta < -0.5f ? Palette.Warning : Palette.Secondary;
 
         using (AutoFont figure = new(FontController.GetFontOfSize(30)))
         {
@@ -186,17 +201,20 @@ public class SessionSummaryWindow : ImGuiWindow
         Cards.Panel(origin, size);
         var padding = new Vector2(U(30), U(26));
         Cards.Label(origin + padding, "accuracy across the piece");
+        DrawChartLegend(new Vector2(origin.X + size.X - padding.X, origin.Y + padding.Y));
 
         int count = BarCount(run);
         var drawList = ImGui.GetWindowDrawList();
 
         var chart = new Vector2(origin.X + padding.X, origin.Y + U(60));
-        var chartSize = new Vector2(size.X - padding.X * 2, size.Y - U(60) - padding.Y - U(26));
+        // Room on the right for the clean line's label, outside the bars.
+        float guideLabel = U(76);
+        var chartSize = new Vector2(size.X - padding.X * 2 - guideLabel, size.Y - U(60) - padding.Y - U(26));
 
         if (count == 0)
         {
             using AutoFont body = new(FontController.GetFontOfSize(17));
-            Cards.Text(chart, "Nothing played.", Palette.Tertiary);
+            Cards.Text(chart, "Nothing played.", Palette.Secondary);
             return;
         }
 
@@ -217,13 +235,77 @@ public class SessionSummaryWindow : ImGuiWindow
             }
 
             float barHeight = MathF.Max(chartSize.Y * tally.Accuracy, U(4));
-            var color = PracticeGrade.IsClean(tally.Accuracy) ? Palette.Clean : Palette.Rough;
-            drawList.AddRectFilled(new Vector2(x, floor - barHeight), new Vector2(x + barWidth, floor),
-                Palette.U32(color), U(3));
+            bool clean = PracticeGrade.IsClean(tally.Accuracy);
+            var barMin = new Vector2(x, floor - barHeight);
+            var barMax = new Vector2(x + barWidth, floor);
+            drawList.AddRectFilled(barMin, barMax, Palette.U32(clean ? Palette.Clean : Palette.Warning), U(3));
+
+            if (!clean)
+            {
+                DrawHatch(barMin, barMax);
+            }
+        }
+
+        // The line a bar has to reach to count as clean.
+        float guide = floor - chartSize.Y * PracticeGrade.CleanAccuracy;
+        drawList.AddLine(new Vector2(chart.X, guide), new Vector2(chart.X + chartSize.X, guide),
+            Palette.U32(Palette.Clean with { W = 0.35f }), U(1));
+        using (AutoFont small = new(FontController.LabelSmall))
+        {
+            Cards.Text(new Vector2(chart.X + chartSize.X + U(10), guide - ImGui.GetTextLineHeight() / 2), "CLEAN 95%",
+                Palette.Clean);
         }
 
         DrawChartTooltip(byBar, chart, chartSize, slot, count);
         DrawChartScale(chart, chartSize, floor, count);
+    }
+
+    /// <summary>45-degree stripes over a rough bar, so rough reads without telling amber from green.</summary>
+    private void DrawHatch(Vector2 min, Vector2 max)
+    {
+        var drawList = ImGui.GetWindowDrawList();
+        drawList.PushClipRect(min, max, true);
+        float step = U(6);
+        float height = max.Y - min.Y;
+
+        for (float x = min.X - height; x < max.X; x += step)
+        {
+            drawList.AddLine(new Vector2(x, max.Y), new Vector2(x + height, min.Y),
+                Palette.U32(Palette.Canvas with { W = 0.45f }), U(1.5f));
+        }
+
+        drawList.PopClipRect();
+    }
+
+    /// <summary>What the three kinds of bar mean, right-aligned at <paramref name="topRight"/>.</summary>
+    private void DrawChartLegend(Vector2 topRight)
+    {
+        var entries = new (Vector4 Color, bool Hatched, string Text)[]
+        {
+            (Palette.Clean, false, "CLEAN 95%+"),
+            (Palette.Warning, true, "ROUGH"),
+            (Palette.Unplayed, false, "NOT PLAYED"),
+        };
+
+        using AutoFont label = new(FontController.Label);
+        float swatch = U(12);
+        float gap = U(8);
+        float spacing = U(20);
+        float x = topRight.X - entries.Sum(entry => swatch + gap + ImGui.CalcTextSize(entry.Text).X) - spacing * (entries.Length - 1);
+        var drawList = ImGui.GetWindowDrawList();
+
+        foreach (var (color, hatched, text) in entries)
+        {
+            var min = new Vector2(x, topRight.Y + U(1));
+            drawList.AddRectFilled(min, min + new Vector2(swatch), Palette.U32(color), U(2));
+            if (hatched)
+            {
+                DrawHatch(min, min + new Vector2(swatch));
+            }
+
+            Cards.Text(new Vector2(x + swatch + gap, topRight.Y), text, Palette.Label);
+            x += swatch + gap + ImGui.CalcTextSize(text).X + spacing;
+        }
     }
 
     private void DrawChartScale(Vector2 chart, Vector2 chartSize, float floor, int count)
@@ -246,7 +328,7 @@ public class SessionSummaryWindow : ImGuiWindow
                 x -= ImGui.CalcTextSize(text).X / 2;
             }
 
-            Cards.Text(new Vector2(x, floor + U(8)), text, Palette.Tertiary);
+            Cards.Text(new Vector2(x, floor + U(8)), text, Palette.Label);
         }
     }
 
@@ -264,31 +346,31 @@ public class SessionSummaryWindow : ImGuiWindow
             : $"bar {bar}  ·  not played");
     }
 
-    private void DrawSections(RunRecord run, Vector2 origin, Vector2 size)
+    /// <summary>One row per section, the card as tall as its rows. Returns the height drawn.</summary>
+    private float DrawSections(RunRecord run, Vector2 origin, Vector2 room)
     {
-        Cards.Panel(origin, size);
         var padding = new Vector2(U(30), U(26));
+        float rowHeight = U(34);
+        int rows = Math.Max(1, Math.Min(run.Sections.Count, (int)((room.Y - U(60) - padding.Y) / rowHeight)));
+        var size = new Vector2(room.X, U(60) + rows * rowHeight + padding.Y - U(8));
+
+        Cards.Panel(origin, size);
         Cards.Label(origin + padding, "by section");
 
         float y = origin.Y + U(60);
-        float rowHeight = U(34);
         float right = origin.X + size.X - padding.X;
 
         if (run.Sections.Count == 0)
         {
             using AutoFont body = new(FontController.GetFontOfSize(17));
-            Cards.Text(new Vector2(origin.X + padding.X, y), "Nothing played.", Palette.Tertiary);
-            return;
+            Cards.Text(new Vector2(origin.X + padding.X, y), "Nothing played.", Palette.Secondary);
+            return size.Y;
         }
 
-        foreach (var section in run.Sections)
+        foreach (var section in run.Sections.Take(rows))
         {
-            if (y + rowHeight > origin.Y + size.Y - U(90))
-            {
-                break;
-            }
-
             var color = Cards.GradeColor(section.Accuracy);
+            bool clean = PracticeGrade.IsClean(section.Accuracy);
 
             using (AutoFont body = new(FontController.GetFontOfSize(17)))
             {
@@ -298,76 +380,53 @@ public class SessionSummaryWindow : ImGuiWindow
             using (AutoFont mono = new(FontController.Mono(12)))
             {
                 Cards.Text(new Vector2(origin.X + padding.X + U(110), y + U(2)),
-                    $"{section.TotalNotes} NOTES", Palette.Tertiary);
+                    $"{section.TotalNotes} NOTES", Palette.Label);
             }
 
             float barLeft = origin.X + padding.X + U(230);
-            float barRight = right - U(190);
+            float barRight = right - U(200);
             Cards.Meter(new Vector2(barLeft, y + U(6)), new Vector2(barRight - barLeft, U(10)),
                 section.Accuracy, color);
 
             using (AutoFont mono = new(FontController.Mono(15)))
             {
-                Cards.TextRight(right - U(110), y, $"{section.Accuracy * 100:0}%", Palette.Text);
+                Cards.TextRight(right - U(100), y, $"{section.Accuracy * 100:0}%", Palette.Text);
             }
 
-            using (AutoFont mono = new(FontController.Mono(11)))
-            {
-                Cards.TextRight(right, y + U(3),
-                    PracticeGrade.IsClean(section.Accuracy) ? "CLEAN" : "ROUGH", color);
-            }
+            DrawStatusPill(right, y - U(1), clean ? "CLEAN" : "ROUGH", color);
 
             y += rowHeight;
         }
 
-        DrawDrillFooter(origin, size, padding);
+        return size.Y;
     }
 
-    private void DrawDrillFooter(Vector2 origin, Vector2 size, Vector2 padding)
+    /// <summary>A status as a pill: the colour at 18% behind the word in full colour.</summary>
+    private void DrawStatusPill(float right, float top, string text, Vector4 color)
     {
-        float footer = origin.Y + size.Y - U(76);
-        ImGui.GetWindowDrawList().AddLine(new Vector2(origin.X + padding.X, footer),
-            new Vector2(origin.X + size.X - padding.X, footer), Palette.U32(Palette.Hairline));
-
-        using (AutoFont body = new(FontController.GetFontOfSize(15)))
-        {
-            Cards.Text(new Vector2(origin.X + padding.X, footer + U(22)),
-                _weakSpots.Count == 0
-                    ? "Nothing went into the weak-spot queue."
-                    : $"{_weakSpots.Count} stretches went into your weak-spot queue.",
-                Palette.Secondary);
-
-            if (_weakSpots.Count == 0)
-            {
-                return;
-            }
-
-            string drill = $"{FontAwesome6.Repeat}  Drill them now";
-            float drillWidth = ImGui.CalcTextSize(drill).X + U(44);
-
-            if (Cards.Button(drill, new Vector2(origin.X + size.X - padding.X - drillWidth, footer + U(16)),
-                new Vector2(drillWidth, U(44)), primary: true))
-            {
-                DrillQueue.Set(_weakSpots);
-                ScreenCanvas.Drill(_weakSpots[0].StartSeconds, _weakSpots[0].EndSeconds);
-                WindowsManager.SetWindow(Enums.Windows.MidiPlayback);
-            }
-        }
+        using AutoFont label = new(FontController.Label);
+        var textSize = ImGui.CalcTextSize(text);
+        var size = new Vector2(textSize.X + U(16), U(22));
+        var min = new Vector2(right - size.X, top);
+        var drawList = ImGui.GetWindowDrawList();
+        drawList.AddRectFilled(min, min + size, Palette.U32(color with { W = 0.18f }), U(6));
+        drawList.AddText(min + (size - textSize) / 2, Palette.U32(color), text);
     }
 
-    private void DrawRightColumn(Vector2 origin, Vector2 size)
+    /// <summary>Goal and streak, then every queued stretch. Returns the height drawn.</summary>
+    private float DrawRightColumn(Vector2 origin, Vector2 room)
     {
         float gap = U(26);
         float goalHeight = U(150);
-        float actionsHeight = U(54);
 
-        DrawGoalCard(origin, new Vector2(size.X, goalHeight));
+        DrawGoalCard(origin, new Vector2(room.X, goalHeight));
 
         float worstTop = origin.Y + goalHeight + gap;
-        float worstHeight = size.Y - goalHeight - gap * 2 - actionsHeight;
-        DrawWorstBars(new Vector2(origin.X, worstTop), new Vector2(size.X, worstHeight));
+        float rows = Math.Max(1, _weakSpots.Count);
+        float worstHeight = MathF.Min(room.Y - goalHeight - gap, U(58) + rows * U(50) + U(26));
+        DrawWorstBars(new Vector2(origin.X, worstTop), new Vector2(room.X, worstHeight));
 
-        DrawActions(new Vector2(origin.X, worstTop + worstHeight + gap), size.X, actionsHeight);
+        return goalHeight + gap + worstHeight;
     }
 
     private void DrawGoalCard(Vector2 origin, Vector2 size)
@@ -388,8 +447,8 @@ public class SessionSummaryWindow : ImGuiWindow
 
         using (AutoFont body = new(FontController.GetFontOfSize(15)))
         {
-            Cards.Text(origin + padding + new Vector2(U(76), U(46)), $"/ {goal} min", Palette.Tertiary);
-            Cards.Text(origin + padding + new Vector2(0, U(84)), met ? "Goal met." : "Not there yet.",
+            Cards.Text(origin + padding + new Vector2(U(76), U(46)), $"/ {goal} min", Palette.Secondary);
+            Cards.Text(origin + padding + new Vector2(0, U(84)), ScreenText.GoalLine(_minutesToday, goal),
                 met ? Palette.Clean : Palette.Secondary);
         }
 
@@ -399,14 +458,26 @@ public class SessionSummaryWindow : ImGuiWindow
 
         Cards.Label(new Vector2(divide + U(28), origin.Y + padding.Y), "streak");
 
+        // A zero after practising read as a bug; until the goal is met it says what starts one.
+        if (_streakDays == 0)
+        {
+            using AutoFont body = new(FontController.GetFontOfSize(17));
+            Cards.Text(new Vector2(divide + U(28), origin.Y + padding.Y + U(40)),
+                ScreenText.StreakLine(_streakDays, goal), Palette.Secondary);
+            return;
+        }
+
+        float figureWidth;
         using (AutoFont figure = new(FontController.GetFontOfSize(48)))
         {
             Cards.Text(new Vector2(divide + U(28), origin.Y + padding.Y + U(24)), $"{_streakDays}", Palette.Text);
+            figureWidth = ImGui.CalcTextSize($"{_streakDays}").X;
         }
 
         using (AutoFont body = new(FontController.GetFontOfSize(15)))
         {
-            Cards.Text(new Vector2(divide + U(100), origin.Y + padding.Y + U(46)), "days", Palette.Tertiary);
+            Cards.Text(new Vector2(divide + U(28) + figureWidth + U(10), origin.Y + padding.Y + U(46)),
+                _streakDays == 1 ? "day" : "days", Palette.Secondary);
         }
     }
 
@@ -425,7 +496,7 @@ public class SessionSummaryWindow : ImGuiWindow
             return;
         }
 
-        float rowHeight = U(52);
+        float rowHeight = U(44);
         float inner = size.X - padding.X * 2;
 
         for (int index = 0; index < _weakSpots.Count; index++)
@@ -449,47 +520,85 @@ public class SessionSummaryWindow : ImGuiWindow
                 return;
             }
 
-            if (ImGui.IsItemHovered())
+            bool hovered = ImGui.IsItemHovered();
+            if (hovered)
             {
                 ImGui.GetWindowDrawList().AddRect(at, at + new Vector2(inner, rowHeight),
                     Palette.U32(Palette.Clean with { W = 0.35f }), ImGuiUtils.Scaled(Cards.InsetRadius));
             }
 
-            using (AutoFont mono = new(FontController.Mono(11)))
+            using (AutoFont mono = new(FontController.Mono(12)))
             {
-                Cards.Text(at + new Vector2(U(16), U(19)), $"BARS {spot.FirstBar}-{spot.LastBar}", Palette.RoughText);
+                Cards.Text(at + new Vector2(U(16), U(15)), $"BARS {spot.FirstBar}-{spot.LastBar}", Palette.Warning);
             }
 
             using (AutoFont body = new(FontController.GetFontOfSize(15)))
             {
-                Cards.Text(at + new Vector2(U(120), U(17)), $"{spot.WrongNotes} wrong", Palette.Secondary);
+                Cards.Text(at + new Vector2(U(130), U(12)), $"{spot.WrongNotes} wrong", Palette.Secondary);
+            }
+
+            // The row drills this stretch alone; the button says so instead of only the hover.
+            string drillOne = $"Drill  {FontAwesome6.ArrowRight}";
+            float drillRight = at.X + inner - U(16);
+            using (AutoFont body = new(FontController.GetFontOfSize(15)))
+            {
+                Cards.TextRight(drillRight, at.Y + U(12), drillOne, hovered ? Palette.Clean : Palette.Secondary);
+                drillRight -= ImGui.CalcTextSize(drillOne).X + U(24);
             }
 
             using (AutoFont mono = new(FontController.Mono(15)))
             {
-                Cards.TextRight(at.X + inner - U(16), at.Y + U(16), $"{spot.Accuracy * 100:0}%", Palette.RoughText);
+                Cards.TextRight(drillRight, at.Y + U(12), $"{spot.Accuracy * 100:0}%", Palette.Text);
             }
 
-            y += rowHeight + U(10);
+            y += rowHeight + U(6);
         }
     }
 
+    /// <summary>
+    /// The three ways out in one row, the recommended one first and filled, with the reason beside
+    /// them. Drilling used to be the smallest button on the screen.
+    /// </summary>
     private void DrawActions(Vector2 origin, float width, float height)
     {
-        using AutoFont body = new(FontController.GetFontOfSize(17));
-
         float gap = U(12);
-        float half = (width - gap) / 2;
+        float buttonWidth = U(220);
+        int buttons = _weakSpots.Count > 0 ? 3 : 2;
+        float x = origin.X + width - buttons * buttonWidth - (buttons - 1) * gap;
 
-        if (Cards.Button("Play it again", origin, new Vector2(half, height), primary: false))
+        using (AutoFont body = new(FontController.GetFontOfSize(15)))
+        {
+            Cards.Text(new Vector2(origin.X, origin.Y + (height - ImGui.GetTextLineHeight()) / 2),
+                ScreenText.QueueLine(_weakSpots.Count), Palette.Secondary);
+        }
+
+        using AutoFont label = new(FontController.GetFontOfSize(17));
+        var size = new Vector2(buttonWidth, height);
+
+        if (_weakSpots.Count > 0)
+        {
+            if (Cards.Button($"{FontAwesome6.Repeat}  Drill weak spots", new Vector2(x, origin.Y), size, primary: true))
+            {
+                DrillQueue.Set(_weakSpots);
+                ScreenCanvas.Drill(_weakSpots[0].StartSeconds, _weakSpots[0].EndSeconds);
+                WindowsManager.SetWindow(Enums.Windows.MidiPlayback);
+                return;
+            }
+
+            x += buttonWidth + gap;
+        }
+
+        if (Cards.Button($"{FontAwesome6.RotateRight}  Play again", new Vector2(x, origin.Y), size,
+            primary: _weakSpots.Count == 0))
         {
             ScreenCanvas.PlayAgain();
             WindowsManager.SetWindow(Enums.Windows.MidiPlayback);
             return;
         }
 
-        if (Cards.Button("Back to library", new Vector2(origin.X + half + gap, origin.Y),
-            new Vector2(half, height), primary: false))
+        x += buttonWidth + gap;
+
+        if (Cards.Button($"{FontAwesome6.ListUl}  Library", new Vector2(x, origin.Y), size, primary: false))
         {
             WindowsManager.SetWindow(Enums.Windows.MidiBrowser);
         }
