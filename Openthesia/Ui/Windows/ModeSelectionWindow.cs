@@ -184,7 +184,7 @@ public class ModeSelectionWindow : ImGuiWindow
         meta.Add(($"{MidiFileData.SectionTimes.Count + 1} SECTIONS", Palette.Label));
         meta.Add(($"{MidiFileData.Notes.Count} NOTES", Palette.Label));
 
-        Cards.MetaRow(origin, meta, 12);
+        Cards.MetaRow(origin, meta, 15);
     }
 
     /// <summary>The three mode cards. Returns their height, which grows with the longest description.</summary>
@@ -337,7 +337,7 @@ public class ModeSelectionWindow : ImGuiWindow
         float hintHeight = 0;
         if (options.Any(option => !option.Enabled))
         {
-            using AutoFont hint = new(FontController.GetFontOfSize(13));
+            using AutoFont hint = new(FontController.GetFontOfSize(15));
             Cards.Text(new Vector2(origin.X, y + U(42) + U(10)), "Play the piece once to unlock these.", Palette.Label);
             hintHeight = U(26);
         }
@@ -706,7 +706,7 @@ public class ModeSelectionWindow : ImGuiWindow
             var size = new Vector2(inner, U(56));
             Cards.Panel(at, size);
 
-            using (AutoFont mono = new(FontController.Mono(12)))
+            using (AutoFont mono = new(FontController.Label))
             {
                 Cards.Text(at + new Vector2(U(16), U(20)), $"BARS {spot.FirstBar}-{spot.LastBar}", Palette.Warning);
             }

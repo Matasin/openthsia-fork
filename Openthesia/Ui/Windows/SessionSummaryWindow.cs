@@ -167,11 +167,11 @@ public class SessionSummaryWindow : ImGuiWindow
             DrawDelta(right - U(230), origin.Y, "vs. your best", _bestBeforeToday);
         }
 
-        Cards.Label(new Vector2(right - U(560), origin.Y), "best run today");
+        Cards.Label(new Vector2(right - U(620), origin.Y), "best run today");
 
         using (AutoFont figure = new(FontController.GetFontOfSize(64)))
         {
-            Cards.Text(new Vector2(right - U(560), origin.Y + U(24)), $"{_bestToday * 100:0}%",
+            Cards.Text(new Vector2(right - U(620), origin.Y + U(24)), $"{_bestToday * 100:0}%",
                 PracticeGrade.IsClean(_bestToday) ? Palette.Clean : Palette.Text);
         }
     }
@@ -209,7 +209,7 @@ public class SessionSummaryWindow : ImGuiWindow
 
         var chart = new Vector2(origin.X + padding.X, origin.Y + U(60));
         // Room on the right for the clean line's label, outside the bars.
-        float guideLabel = U(76);
+        float guideLabel = U(100);
         var chartSize = new Vector2(size.X - padding.X * 2 - guideLabel, size.Y - U(60) - padding.Y - U(26));
 
         if (count == 0)
@@ -378,7 +378,7 @@ public class SessionSummaryWindow : ImGuiWindow
                 Cards.Text(new Vector2(origin.X + padding.X, y), $"Section {section.Index}", Palette.Text);
             }
 
-            using (AutoFont mono = new(FontController.Mono(12)))
+            using (AutoFont mono = new(FontController.Label))
             {
                 Cards.Text(new Vector2(origin.X + padding.X + U(110), y + U(2)),
                     $"{section.TotalNotes} NOTES", Palette.Label);
@@ -528,7 +528,7 @@ public class SessionSummaryWindow : ImGuiWindow
                     Palette.U32(Palette.Clean with { W = 0.35f }), ImGuiUtils.Scaled(Cards.InsetRadius));
             }
 
-            using (AutoFont mono = new(FontController.Mono(12)))
+            using (AutoFont mono = new(FontController.Label))
             {
                 Cards.Text(at + new Vector2(U(16), U(15)), $"BARS {spot.FirstBar}-{spot.LastBar}", Palette.Warning);
             }
