@@ -1,0 +1,100 @@
+using Openthesia.Core;
+using Openthesia.Core.Midi;
+using Xunit;
+
+namespace Openthesia.Tests;
+
+/// <summary>Saved hands and fingers belong to one file on disk, not to every file with the same name.</summary>
+[Collection(MidiFileDataCollection.Name)]
+public sealed class MidiEditingHandsFileTests : IDisposable
+{
+    private readonly string _originalHandsDataPath = ProgramData.HandsDataPath;
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "openthesia-hands-" + Guid.NewGuid().ToString("N"));
+
+    public MidiEditingHandsFileTests()
+    {
+        Directory.CreateDirectory(_folder);
+        ProgramData.HandsDataPath = _folder;
+    }
+
+    public void Dispose()
+    {
+        ProgramData.HandsDataPath = _originalHandsDataPath;
+        MidiFileData.ReleaseMidiFile();
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    [Fact]
+    public void Keeps_the_hands_of_two_files_with_the_same_name_apart()
+    {
+        Open("/music/classical/song.mid", 3);
+        LeftRightData.S_IsRightNote = [false, false, false];
+        MidiEditing.SaveData();
+
+        Open("/music/pop/song.mid", 3);
+        MidiEditing.ReadData();
+
+        Assert.False(MidiEditing.HasSavedData());
+        Assert.Equal([true, true, true], LeftRightData.S_IsRightNote);
+    }
+
+    [Theory]
+    [InlineData("Song.MID")]
+    [InlineData("Song.midi")]
+    public void Names_the_hands_file_without_the_midi_extension_whatever_its_case(string fileName)
+    {
+        Open("/music/" + fileName, 2);
+
+        MidiEditing.SaveData();
+
+        string saved = Path.GetFileName(Assert.Single(Directory.GetFiles(_folder)));
+        Assert.StartsWith("Song-", saved);
+        Assert.EndsWith(".xml", saved);
+        Assert.DoesNotContain(".mid", saved, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Reads_hands_saved_under_the_bare_file_name_once_when_the_notes_still_match()
+    {
+        Open("/music/song.mid", 3);
+        LeftRightData.S_IsRightNote = [false, true, false];
+        MidiEditing.SaveData();
+        File.Move(Assert.Single(Directory.GetFiles(_folder)), Path.Combine(_folder, "song.xml"));
+
+        Open("/music/song.mid", 3);
+        MidiEditing.ReadData();
+
+        Assert.True(MidiEditing.HasSavedData());
+        Assert.Equal([false, true, false], LeftRightData.S_IsRightNote);
+    }
+
+    [Fact]
+    public void Ignores_hands_saved_under_the_bare_file_name_for_a_different_piece()
+    {
+        Open("/music/song.mid", 3);
+        LeftRightData.S_IsRightNote = [false, true, false];
+        MidiEditing.SaveData();
+        File.Move(Assert.Single(Directory.GetFiles(_folder)), Path.Combine(_folder, "song.xml"));
+
+        Open("/other/song.mid", 4);
+        MidiEditing.ReadData();
+
+        Assert.False(MidiEditing.HasSavedData());
+        Assert.Equal([true, true, true, true], LeftRightData.S_IsRightNote);
+    }
+
+    private static void Open(string path, int noteCount)
+    {
+        MidiFileData.ReleaseMidiFile();
+        var notes = Enumerable.Range(0, noteCount)
+            .Select(index => MidiBuilder.Note(60 + index, index * MidiBuilder.TicksPerQuarterNote))
+            .ToList();
+        MidiFileData.MidiFile = MidiBuilder.FileOf(notes);
+        MidiFileData.Notes = notes;
+        MidiFileData.FilePath = path;
+        MidiFileData.FileName = Path.GetFileName(path);
+        LeftRightData.S_IsRightNote = Enumerable.Repeat(true, noteCount).ToList();
+        LeftRightData.S_Fingers = Enumerable.Repeat(0, noteCount).ToList();
+        LeftRightData.S_AutoFingers = Enumerable.Repeat(0, noteCount).ToList();
+    }
+}
