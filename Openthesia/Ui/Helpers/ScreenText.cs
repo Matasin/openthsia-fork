@@ -52,6 +52,33 @@ public static class ScreenText
         ? 1
         : BeatGrid.IndexAt(beatTimes, seconds) / BeatGrid.BeatsPerBar + 1;
 
+    /// <summary>The device pill: names when there are devices, what is missing when there are not.</summary>
+    public static (string Input, string Output) Devices(string? input, string? output) =>
+        (input ?? "no keyboard", output ?? "no sound out");
+
+    public static string ResumeTitle(bool hasHistory) => hasHistory ? "pick up where you left off" : "start here";
+
+    public static string Ago(DateTime when, DateTime now)
+    {
+        int days = (now.Date - when.Date).Days;
+
+        return days switch
+        {
+            <= 0 => "today",
+            1 => "yesterday",
+            < 7 => $"{days} days ago",
+            < 14 => "last week",
+            _ => when.ToString("d MMM", CultureInfo.InvariantCulture),
+        };
+    }
+
+    public static string RecentLine(float bestAccuracy, DateTime lastPlayed, DateTime now) =>
+        $"Best {bestAccuracy * 100:0}% · {Ago(lastPlayed, now)}";
+
+    public static string UnplayedLine(TimeSpan? length) => length is { } known
+        ? string.Create(CultureInfo.InvariantCulture, $"Not played yet · {known:m\\:ss}")
+        : "Not played yet";
+
     /// <summary>The last part of a folder path: the one part that tells two folders apart.</summary>
     public static string FolderName(string path)
     {
@@ -97,6 +124,35 @@ public static class PieceState
         { } best when PracticeGrade.IsClean(best) => ("Nearly there", Palette.Clean),
         _ => ("In progress", Palette.Warning),
     };
+}
+
+/// <summary>Which piece the library shows on arrival, so the detail pane is never an empty column.</summary>
+public static class LibraryPick
+{
+    /// <summary>
+    /// Keeps a selection that is still listed; otherwise the most recently played listed piece;
+    /// otherwise the first row; otherwise nothing.
+    /// </summary>
+    public static string Default(string selected, IReadOnlyList<string> files, Func<string, DateTime?> lastPlayed)
+    {
+        if (files.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        if (files.Contains(selected, StringComparer.OrdinalIgnoreCase))
+        {
+            return selected;
+        }
+
+        var played = files
+            .Select(path => (Path: path, When: lastPlayed(path)))
+            .Where(entry => entry.When != null)
+            .OrderByDescending(entry => entry.When)
+            .FirstOrDefault();
+
+        return played.Path ?? files[0];
+    }
 }
 
 /// <summary>Word wrapping with the measuring passed in, so the line breaks can be tested without a font.</summary>
