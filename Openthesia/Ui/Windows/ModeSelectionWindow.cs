@@ -21,6 +21,10 @@ public class ModeSelectionWindow : ImGuiWindow
 
     private const float DesignHeight = 1080f;
     private const float MinimumTempo = 0.5f;
+    private const float TempoStep = 0.05f;
+
+    /// <summary>The choices column when the history panel is hidden. Wider than this, rows read as gaps.</summary>
+    private const float MaxColumnWidth = 1100f;
 
     private Mode _mode = Mode.Practice;
     private StartAt _startAt = StartAt.Beginning;
@@ -108,12 +112,21 @@ public class ModeSelectionWindow : ImGuiWindow
             return;
         }
 
-        float sidebar = Math.Min(U(560), _io.DisplaySize.X * 0.32f);
+        // A piece never played has nothing to show beside the choices, so they get the room instead.
+        bool hasHistory = _lastRun != null;
+        float sidebar = hasHistory ? Math.Min(U(560), _io.DisplaySize.X * 0.32f) : 0;
         float padding = U(56);
         float left = padding;
         float width = _io.DisplaySize.X - sidebar - padding * 2;
+        if (!hasHistory)
+        {
+            width = Math.Min(width, U(MaxColumnWidth));
+        }
 
-        DrawLastTime(new Vector2(_io.DisplaySize.X - sidebar, 0), sidebar);
+        if (hasHistory)
+        {
+            DrawLastTime(new Vector2(_io.DisplaySize.X - sidebar, 0), sidebar);
+        }
 
         float y = U(64);
 
@@ -138,16 +151,13 @@ public class ModeSelectionWindow : ImGuiWindow
         DrawPieceMeta(new Vector2(left, y));
         y += U(52);
 
-        DrawModeCards(new Vector2(left, y), width);
-        y += U(230);
+        y += DrawModeCards(new Vector2(left, y), width) + U(28);
 
-        DrawRunOptions(new Vector2(left, y), width);
-        y += U(120);
+        y += DrawRunOptions(new Vector2(left, y), width) + U(32);
 
-        DrawPieceMap(new Vector2(left, y), width);
-        y += U(190);
+        y += DrawPieceMap(new Vector2(left, y), width) + U(32);
 
-        DrawStartButton(new Vector2(left, _io.DisplaySize.Y - U(64) - U(62)), width);
+        DrawStartButton(new Vector2(left, y), width);
     }
 
     private void DrawPieceMeta(Vector2 origin)
@@ -157,36 +167,48 @@ public class ModeSelectionWindow : ImGuiWindow
         double duration = PieceDuration;
         if (duration > 0)
         {
-            meta.Add(($"{TimeSpan.FromSeconds(duration):m\\:ss}", Palette.Tertiary));
+            meta.Add(($"{TimeSpan.FromSeconds(duration):m\\:ss}", Palette.Label));
         }
 
         int bars = MidiFileData.BeatTimes.Count / BeatGrid.BeatsPerBar;
         if (bars > 0)
         {
-            meta.Add(($"{bars} BARS", Palette.Tertiary));
+            meta.Add(($"{bars} BARS", Palette.Label));
         }
 
-        meta.Add(($"{MidiFileData.SectionTimes.Count + 1} SECTIONS", Palette.Tertiary));
-        meta.Add(($"{MidiFileData.Notes.Count} NOTES", Palette.Tertiary));
+        meta.Add(($"{MidiFileData.SectionTimes.Count + 1} SECTIONS", Palette.Label));
+        meta.Add(($"{MidiFileData.Notes.Count} NOTES", Palette.Label));
 
         Cards.MetaRow(origin, meta, 12);
     }
 
-    private void DrawModeCards(Vector2 origin, float width)
+    /// <summary>The three mode cards. Returns their height, which grows with the longest description.</summary>
+    private float DrawModeCards(Vector2 origin, float width)
     {
         float gap = U(20);
         float cardWidth = (width - gap * 2) / 3;
-        float height = U(210);
+        float textWidth = cardWidth - U(52);
 
         var cards = new (Mode Mode, string Icon, string Title, string Body)[]
         {
-            (Mode.Practice, FontAwesome6.Gamepad, "Practice",
+            (Mode.Practice, FontAwesome6.Keyboard, "Practice",
                 "The piece waits for the right note before it moves on. Scores every bar so the summary knows what to drill."),
-            (Mode.Listen, FontAwesome6.Music, "Listen",
+            (Mode.Listen, FontAwesome6.Headphones, "Listen",
                 "Plays straight through. Useful for hearing a section at tempo before you try to play it."),
-            (Mode.Arrange, FontAwesome6.HandPointer, "Arrange",
+            (Mode.Arrange, FontAwesome6.Hands, "Arrange",
                 "Fix which hand plays what and set fingerings. Saved with the piece."),
         };
+
+        // Sized from the wrapped text, so the longest description never runs past the card's edge.
+        float bodyLine;
+        int mostLines;
+        using (AutoFont small = new(FontController.GetFontOfSize(15)))
+        {
+            bodyLine = ImGui.GetTextLineHeight() * 1.35f;
+            mostLines = cards.Max(card => TextWrap.Lines(card.Body, textWidth, text => ImGui.CalcTextSize(text).X).Count);
+        }
+
+        float height = U(28) + U(46) + U(52) + mostLines * bodyLine + U(24);
 
         foreach (var (mode, icon, title, body) in cards)
         {
@@ -227,7 +249,7 @@ public class ModeSelectionWindow : ImGuiWindow
 
             using (AutoFont small = new(FontController.GetFontOfSize(15)))
             {
-                DrawWrapped(new Vector2(inner.X, inner.Y + badge + U(52)), cardWidth - U(52), body, Palette.Secondary);
+                DrawWrapped(new Vector2(inner.X, inner.Y + badge + U(52)), textWidth, body, Palette.Secondary);
             }
 
             if (!selected)
@@ -235,30 +257,45 @@ public class ModeSelectionWindow : ImGuiWindow
                 continue;
             }
 
-            using (AutoFont mono = new(FontController.Mono(11)))
+            // The tick sits in the corner the text never reaches, beside the badge.
+            using (AutoFont icons = new(FontController.GetFontOfSize(20)))
             {
-                Cards.Text(new Vector2(inner.X, at.Y + height - U(34)), "SELECTED", Palette.Clean);
+                var tick = ImGui.CalcTextSize(FontAwesome6.CircleCheck);
+                Cards.Text(new Vector2(at.X + cardWidth - U(24) - tick.X, inner.Y + (badge - tick.Y) / 2),
+                    FontAwesome6.CircleCheck, Palette.Clean);
             }
         }
+
+        return height;
     }
 
-    private void DrawRunOptions(Vector2 origin, float width)
+    /// <summary>
+    /// Where to start, how fast and with which hands. One row when it fits; tempo and hands take a
+    /// second row when the window is too narrow for the chips beside them. Returns the height used.
+    /// </summary>
+    private float DrawRunOptions(Vector2 origin, float width)
     {
         Cards.Label(origin, "start at");
 
         float y = origin.Y + U(26);
         float x = origin.X;
+        float chipGap = U(8);
 
-        var options = new (StartAt Option, string Label, bool Enabled)[]
+        var options = new (StartAt Option, string Label, bool Enabled, string Why)[]
         {
-            (StartAt.Beginning, "The beginning", true),
-            (StartAt.WhereYouLeftOff, "Where you left off", _lastRun != null),
-            (StartAt.WeakSpots, "Weak spots only", _weakSpots.Count > 0),
+            (StartAt.Beginning, "The beginning", true, string.Empty),
+            (StartAt.WhereYouLeftOff, "Where you left off", _lastRun != null,
+                "Play the piece once to have a place to pick up from."),
+            (StartAt.WeakSpots, "Weak spots only", _weakSpots.Count > 0,
+                "Play the piece once to find weak spots."),
         };
 
+        float chipsWidth;
         using (AutoFont body = new(FontController.GetFontOfSize(15)))
         {
-            foreach (var (option, label, enabled) in options)
+            chipsWidth = options.Sum(option => ImGui.CalcTextSize(option.Label).X + U(36)) + chipGap * (options.Length - 1);
+
+            foreach (var (option, label, enabled, why) in options)
             {
                 float chip = ImGui.CalcTextSize(label).X + U(36);
                 bool selected = _startAt == option;
@@ -266,9 +303,10 @@ public class ModeSelectionWindow : ImGuiWindow
                 var at = new Vector2(x, y);
                 var size = new Vector2(chip, U(42));
                 var drawList = ImGui.GetWindowDrawList();
+                float alpha = enabled ? 1f : 0.4f;
 
                 drawList.AddRectFilled(at, at + size,
-                    Palette.U32(selected ? Palette.Clean with { W = 0.13f } : new Vector4(1, 1, 1, 0.05f)), U(9));
+                    Palette.U32(selected ? Palette.Clean with { W = 0.13f } : new Vector4(1, 1, 1, 0.05f * alpha)), U(9));
 
                 if (selected)
                 {
@@ -281,24 +319,67 @@ public class ModeSelectionWindow : ImGuiWindow
                     _startAt = option;
                 }
 
-                Cards.Text(at + new Vector2(U(18), (size.Y - ImGui.GetTextLineHeight()) / 2), label,
-                    !enabled ? Palette.Tertiary : selected ? Palette.Clean : Palette.Secondary);
+                if (!enabled)
+                {
+                    ImGui.SetItemTooltip(why);
+                }
 
-                x += chip + U(8);
+                var textColor = selected ? Palette.Clean : Palette.Secondary;
+                Cards.Text(at + new Vector2(U(18), (size.Y - ImGui.GetTextLineHeight()) / 2), label,
+                    textColor with { W = alpha });
+
+                x += chip + chipGap;
             }
         }
 
-        // Tempo and hands sit to the right of the chips, as one row of decisions.
-        float tempoLeft = origin.X + width - U(600);
-        Cards.Label(new Vector2(tempoLeft, origin.Y), "starting tempo");
+        float tempoWidth = U(300);
+        float handsWidth = U(300);
+        float groupGap = U(32);
+        bool stacked = RowLayout.ShouldStack(width, groupGap, chipsWidth, tempoWidth, handsWidth);
+
+        float rowTop = stacked ? origin.Y + U(98) : origin.Y;
+        float tempoLeft = stacked ? origin.X : origin.X + width - handsWidth - groupGap - tempoWidth;
+        float handsLeft = tempoLeft + tempoWidth + groupGap;
+
+        DrawTempo(new Vector2(tempoLeft, rowTop), tempoWidth);
+        DrawHands(new Vector2(handsLeft, rowTop), handsWidth);
+
+        return rowTop - origin.Y + U(26) + U(42) + U(22);
+    }
+
+    /// <summary>Starting tempo: the value, the range it can go to, and a step either way.</summary>
+    private void DrawTempo(Vector2 origin, float width)
+    {
+        Cards.Label(origin, "starting tempo");
 
         using (AutoFont mono = new(FontController.Mono(15)))
         {
-            Cards.TextRight(tempoLeft + U(300), origin.Y - U(2), $"{_tempo:0.00}x", Palette.Text);
+            Cards.TextRight(origin.X + width, origin.Y - U(2), ScreenText.Tempo(_tempo), Palette.Text);
         }
 
-        ImGui.SetCursorScreenPos(new Vector2(tempoLeft, origin.Y + U(38)));
-        ImGui.SetNextItemWidth(U(300));
+        float step = U(30);
+        float top = origin.Y + U(26);
+        float trackLeft = origin.X + step + U(10);
+        float trackWidth = width - (step + U(10)) * 2;
+
+        using (AutoFont body = new(FontController.GetFontOfSize(17)))
+        {
+            if (Cards.Button("-##tempo down", new Vector2(origin.X, top + U(6)), new Vector2(step), primary: false))
+            {
+                _tempo = ScreenText.StepTempo(_tempo, -TempoStep, MinimumTempo, 1f);
+            }
+            ImGui.SetItemTooltip("5% slower");
+
+            if (Cards.Button("+##tempo up", new Vector2(origin.X + width - step, top + U(6)), new Vector2(step),
+                primary: false))
+            {
+                _tempo = ScreenText.StepTempo(_tempo, TempoStep, MinimumTempo, 1f);
+            }
+            ImGui.SetItemTooltip("5% faster");
+        }
+
+        ImGui.SetCursorScreenPos(new Vector2(trackLeft, top + U(12)));
+        ImGui.SetNextItemWidth(trackWidth);
         ImGui.PushStyleColor(ImGuiCol.FrameBg, Palette.Hairline);
         ImGui.PushStyleColor(ImGuiCol.FrameBgHovered, Palette.Hairline);
         ImGui.PushStyleColor(ImGuiCol.FrameBgActive, Palette.Hairline);
@@ -311,48 +392,89 @@ public class ModeSelectionWindow : ImGuiWindow
         ImGui.PopStyleVar(3);
         ImGui.PopStyleColor(5);
 
-        float handsLeft = origin.X + width - U(280);
-        Cards.Label(new Vector2(handsLeft, origin.Y), "hands");
-
-        using (AutoFont body = new(FontController.GetFontOfSize(15)))
-        {
-            DrawHandToggle(new Vector2(handsLeft, origin.Y + U(26)), U(134), "Left", Palette.RoughText,
-                ref ScreenCanvasControls.LeftHandActiveRef());
-            DrawHandToggle(new Vector2(handsLeft + U(142), origin.Y + U(26)), U(134), "Right", Palette.Clean,
-                ref ScreenCanvasControls.RightHandActiveRef());
-        }
+        using AutoFont small = new(FontController.LabelSmall);
+        float endsY = top + U(44);
+        Cards.Text(new Vector2(trackLeft, endsY), ScreenText.Tempo(MinimumTempo), Palette.Label);
+        Cards.TextRight(trackLeft + trackWidth, endsY, ScreenText.Tempo(1f), Palette.Label);
     }
 
-    private void DrawHandToggle(Vector2 origin, float width, string label, Vector4 color, ref bool active)
+    /// <summary>
+    /// Which hands play, as one choice. Two tinted toggles left it unclear whether both were on, and the
+    /// green one read as selected. The hand colours stay, as a dot beside the name.
+    /// </summary>
+    private void DrawHands(Vector2 origin, float width)
     {
-        var size = new Vector2(width, U(42));
+        Cards.Label(origin, "hands");
+
+        ref bool left = ref ScreenCanvasControls.LeftHandActiveRef();
+        ref bool right = ref ScreenCanvasControls.RightHandActiveRef();
+        var current = HandChoices.From(left, right);
+
+        var segments = new (HandChoice Choice, string Label, Vector4? Dot)[]
+        {
+            (HandChoice.Both, "Both", null),
+            (HandChoice.Left, "Left", Palette.Rough),
+            (HandChoice.Right, "Right", Palette.Clean),
+        };
+
+        float gap = U(4);
+        float segment = (width - gap * (segments.Length - 1)) / segments.Length;
+        float top = origin.Y + U(26);
         var drawList = ImGui.GetWindowDrawList();
 
-        drawList.AddRectFilled(origin, origin + size,
-            Palette.U32(active ? color with { W = 0.13f } : new Vector4(1, 1, 1, 0.05f)), U(9));
+        using AutoFont body = new(FontController.GetFontOfSize(15));
 
-        if (active)
+        for (int index = 0; index < segments.Length; index++)
         {
-            drawList.AddRect(origin, origin + size, Palette.U32(color with { W = 0.3f }), U(9));
-        }
+            var (choice, label, dot) = segments[index];
+            bool selected = current == choice;
+            var at = new Vector2(origin.X + index * (segment + gap), top);
+            var size = new Vector2(segment, U(42));
 
-        ImGui.SetCursorScreenPos(origin);
-        if (ImGui.InvisibleButton($"##hand{label}", size))
-        {
-            active = !active;
-        }
+            drawList.AddRectFilled(at, at + size,
+                Palette.U32(selected ? Palette.Clean : ImGuiTheme.HtmlToVec4("#1A1D22")), U(9));
 
-        var textSize = ImGui.CalcTextSize(label);
-        Cards.Text(origin + size / 2 - textSize / 2, label, active ? color : Palette.Tertiary);
+            ImGui.SetCursorScreenPos(at);
+            if (ImGui.InvisibleButton($"##hands{choice}", size))
+            {
+                (left, right) = HandChoices.Apply(choice);
+            }
+
+            if (ImGui.IsItemHovered() && !selected)
+            {
+                drawList.AddRect(at, at + size, Palette.U32(Palette.Hairline), U(9));
+            }
+
+            float dotSize = dot == null ? 0 : U(8) + U(8);
+            var textSize = ImGui.CalcTextSize(label);
+            float textLeft = at.X + (size.X - textSize.X - dotSize) / 2;
+
+            if (dot is { } color)
+            {
+                float radius = U(4);
+                var centre = new Vector2(textLeft + radius, at.Y + size.Y / 2);
+                drawList.AddCircleFilled(centre, radius, Palette.U32(color));
+                if (selected)
+                {
+                    // Green on the green fill would vanish; the ring keeps the right hand's dot visible.
+                    drawList.AddCircle(centre, radius + U(1), Palette.U32(Palette.OnClean), 0, U(1.5f));
+                }
+                textLeft += dotSize;
+            }
+
+            Cards.Text(new Vector2(textLeft, at.Y + (size.Y - textSize.Y) / 2), label,
+                selected ? Palette.OnClean : Palette.Secondary);
+        }
     }
 
     /// <summary>
     /// The whole piece at a glance, with the stretch about to be played lit. A piece is a shape
     /// before it is a list of bars, and starting in the middle is easier to aim when you can see it.
     /// </summary>
-    private void DrawPieceMap(Vector2 origin, float width)
+    private float DrawPieceMap(Vector2 origin, float width)
     {
         Cards.Label(origin, "the whole piece");
+        float height = U(26) + U(140) + U(24);
 
         var at = new Vector2(origin.X, origin.Y + U(26));
         var size = new Vector2(width, U(140));
@@ -364,7 +486,7 @@ public class ModeSelectionWindow : ImGuiWindow
         double duration = PieceDuration;
         if (duration <= 0 || MidiFileData.Notes.Count == 0)
         {
-            return;
+            return height;
         }
 
         int lowest = MidiFileData.Notes.Min(note => (int)note.NoteNumber);
@@ -384,11 +506,21 @@ public class ModeSelectionWindow : ImGuiWindow
                 Palette.U32(Palette.Secondary with { W = 0.45f }), U(2));
         }
 
-        foreach (double boundary in MidiFileData.SectionTimes)
+        float barsY = at.Y + size.Y + U(6);
+
+        using (AutoFont small = new(FontController.LabelSmall))
         {
-            float x = at.X + (float)(boundary / duration) * size.X;
-            drawList.AddLine(new Vector2(x, at.Y), new Vector2(x, at.Y + size.Y),
-                Palette.U32(new Vector4(1, 1, 1, 0.13f)));
+            // Where each section starts, as a bar number under its divider.
+            Cards.Text(new Vector2(at.X, barsY), "1", Palette.Label);
+
+            foreach (double boundary in MidiFileData.SectionTimes)
+            {
+                float x = at.X + (float)(boundary / duration) * size.X;
+                drawList.AddLine(new Vector2(x, at.Y), new Vector2(x, at.Y + size.Y),
+                    Palette.U32(new Vector4(1, 1, 1, 0.13f)));
+                Cards.Text(new Vector2(x + U(4), barsY), $"{ScreenText.BarAt(boundary, MidiFileData.BeatTimes)}",
+                    Palette.Label);
+            }
         }
 
         var (from, to) = StartSpan(duration);
@@ -401,6 +533,13 @@ public class ModeSelectionWindow : ImGuiWindow
             Palette.U32(Palette.Clean), U(2));
         drawList.AddLine(new Vector2(bandTo, at.Y), new Vector2(bandTo, at.Y + size.Y),
             Palette.U32(Palette.Clean), U(2));
+
+        using (AutoFont small = new(FontController.LabelSmall))
+        {
+            Cards.Text(new Vector2(bandFrom + U(8), at.Y + U(8)), "STARTS HERE", Palette.Clean);
+        }
+
+        return height;
     }
 
     private (double From, double To) StartSpan(double duration) => _startAt switch
@@ -444,8 +583,19 @@ public class ModeSelectionWindow : ImGuiWindow
                 return;
             }
 
+            // What the button is about to do, read back beside it.
+            var hands = HandChoices.From(ScreenCanvasControls.LeftHandActiveRef(), ScreenCanvasControls.RightHandActiveRef());
+            string summary = _mode switch
+            {
+                Mode.Practice => ScreenText.StartSummary(
+                    ScreenText.BarAt(StartSpan(PieceDuration).From, MidiFileData.BeatTimes), _tempo, hands),
+                Mode.Listen => $"Plays through at {ScreenText.Tempo(_tempo)}",
+                _ => "Hands and fingerings",
+            };
+
             using AutoFont small = new(FontController.GetFontOfSize(15));
-            Cards.Text(new Vector2(origin.X + buttonWidth + U(20), origin.Y + U(20)),
+            Cards.Text(new Vector2(origin.X + buttonWidth + U(24), origin.Y + U(10)), summary, Palette.Secondary);
+            Cards.Text(new Vector2(origin.X + buttonWidth + U(24), origin.Y + U(34)),
                 "SPACE to start  ·  ESC to go back", Palette.Tertiary);
         }
     }
@@ -522,7 +672,7 @@ public class ModeSelectionWindow : ImGuiWindow
         int rough = _ribbon.Count(section => section is { } graded && !PracticeGrade.IsClean(graded));
         int never = _ribbon.Count - clean - rough;
 
-        DrawLegend(new Vector2(left, y), [(Palette.Clean, $"CLEAN {clean}"), (Palette.Rough, $"ROUGH {rough}"),
+        DrawLegend(new Vector2(left, y), [(Palette.Clean, $"CLEAN {clean}"), (Palette.Warning, $"ROUGH {rough}"),
             (Palette.Unplayed, $"NEVER PLAYED {never}")]);
         y += U(44);
 
@@ -532,7 +682,7 @@ public class ModeSelectionWindow : ImGuiWindow
         if (_weakSpots.Count == 0)
         {
             using AutoFont body = new(FontController.GetFontOfSize(15));
-            Cards.Text(new Vector2(left, y), "Nothing — the last pass was clean.", Palette.Secondary);
+            Cards.Text(new Vector2(left, y), "Nothing. The last pass was clean.", Palette.Secondary);
             return;
         }
 
@@ -542,9 +692,9 @@ public class ModeSelectionWindow : ImGuiWindow
             var size = new Vector2(inner, U(56));
             Cards.Panel(at, size);
 
-            using (AutoFont mono = new(FontController.Mono(11)))
+            using (AutoFont mono = new(FontController.Mono(12)))
             {
-                Cards.Text(at + new Vector2(U(16), U(20)), $"BARS {spot.FirstBar}-{spot.LastBar}", Palette.RoughText);
+                Cards.Text(at + new Vector2(U(16), U(20)), $"BARS {spot.FirstBar}-{spot.LastBar}", Palette.Warning);
             }
 
             using (AutoFont body = new(FontController.GetFontOfSize(15)))
@@ -554,7 +704,7 @@ public class ModeSelectionWindow : ImGuiWindow
 
             using (AutoFont mono = new(FontController.Mono(15)))
             {
-                Cards.TextRight(at.X + inner - U(16), at.Y + U(18), $"{spot.Accuracy * 100:0}%", Palette.RoughText);
+                Cards.TextRight(at.X + inner - U(16), at.Y + U(18), $"{spot.Accuracy * 100:0}%", Palette.Warning);
             }
 
             y += U(64);
@@ -573,7 +723,7 @@ public class ModeSelectionWindow : ImGuiWindow
             ImGui.GetWindowDrawList().AddRectFilled(new Vector2(x, origin.Y + U(3)),
                 new Vector2(x + dot, origin.Y + U(3) + dot), Palette.U32(color), U(2));
 
-            Cards.Text(new Vector2(x + dot + U(6), origin.Y), text, Palette.Tertiary);
+            Cards.Text(new Vector2(x + dot + U(6), origin.Y), text, Palette.Label);
             x += dot + U(6) + ImGui.CalcTextSize(text).X + U(18);
         }
     }
@@ -581,26 +731,12 @@ public class ModeSelectionWindow : ImGuiWindow
     private static void DrawWrapped(Vector2 origin, float width, string text, Vector4 color)
     {
         float lineHeight = ImGui.GetTextLineHeight() * 1.35f;
-        var line = string.Empty;
         float y = origin.Y;
 
-        foreach (var word in text.Split(' '))
-        {
-            var candidate = line == string.Empty ? word : $"{line} {word}";
-            if (ImGui.CalcTextSize(candidate).X > width && line != string.Empty)
-            {
-                Cards.Text(new Vector2(origin.X, y), line, color);
-                y += lineHeight;
-                line = word;
-                continue;
-            }
-
-            line = candidate;
-        }
-
-        if (line != string.Empty)
+        foreach (var line in TextWrap.Lines(text, width, part => ImGui.CalcTextSize(part).X))
         {
             Cards.Text(new Vector2(origin.X, y), line, color);
+            y += lineHeight;
         }
     }
 
