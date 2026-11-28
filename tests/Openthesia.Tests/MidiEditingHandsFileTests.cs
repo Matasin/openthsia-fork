@@ -96,6 +96,35 @@ public sealed class MidiEditingHandsFileTests : IDisposable
         Assert.Equal([true, true, true], LeftRightData.S_IsRightNote);
     }
 
+    [Fact]
+    public void Finishing_hand_edits_commits_and_saves_pending_edits_once()
+    {
+        Open("/music/song.mid", 3);
+        MidiEditing.SetRightHand(1, false);
+
+        Assert.True(MidiEditing.FinishHandEdits());
+        string saved = Assert.Single(Directory.GetFiles(_folder));
+        File.Delete(saved);
+
+        Assert.False(MidiEditing.FinishHandEdits());
+        Assert.Empty(Directory.GetFiles(_folder));
+    }
+
+    [Fact]
+    public void Leaving_arrange_saves_a_hand_edit_that_was_not_committed_yet()
+    {
+        // A drag released over the progress bar skips the canvas's commit; leaving Arrange must not lose it.
+        Open("/music/song.mid", 3);
+        ScreenCanvasControls.SetEditMode(true);
+        MidiEditing.SetRightHand(1, false);
+
+        ScreenCanvasControls.SetEditMode(false);
+
+        Open("/music/song.mid", 3);
+        MidiEditing.ReadData();
+        Assert.Equal([true, false, true], LeftRightData.S_IsRightNote);
+    }
+
     private static void Open(string path, int noteCount)
     {
         MidiFileData.ReleaseMidiFile();

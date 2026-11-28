@@ -41,6 +41,11 @@ public static class ScreenCanvasControls
 
     public static void SetEditMode(bool onoff)
     {
+        if (_isEditMode && !onoff)
+        {
+            MidiEditing.FinishHandEdits();
+        }
+
         _isEditMode = onoff;
     }
 

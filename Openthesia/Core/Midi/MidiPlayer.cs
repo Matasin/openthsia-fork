@@ -141,6 +141,8 @@ public static class MidiPlayer
         IsPlaybackRequested = false;
         IsTimerRunning = false;
 
+        // Saved under this piece's name, so it must happen before the piece is let go.
+        MidiEditing.FinishHandEdits();
         MidiFileData.ReleaseMidiFile();
     }
 }

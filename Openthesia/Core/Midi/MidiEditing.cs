@@ -37,6 +37,22 @@ public static class MidiEditing
         return true;
     }
 
+    /// <summary>
+    /// Commits and saves hand edits that are still pending. Called on every mouse release, when Arrange ends
+    /// and when the piece is closed, so an edit whose release the canvas did not see is never lost.
+    /// </summary>
+    /// <returns>Whether there was a pending edit (and so a save).</returns>
+    public static bool FinishHandEdits()
+    {
+        if (!CommitHandEdits())
+        {
+            return false;
+        }
+
+        SaveData();
+        return true;
+    }
+
     public static void SetFinger(int noteIndex, int finger)
     {
         EnsureFingers();

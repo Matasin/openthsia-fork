@@ -527,12 +527,6 @@ public class ScreenCanvas
                         _isRectMode = false;
                     }
 
-                    if ((ImGui.IsMouseReleased(ImGuiMouseButton.Left) || ImGui.IsMouseReleased(ImGuiMouseButton.Right))
-                        && MidiEditing.CommitHandEdits())
-                    {
-                        MidiEditing.SaveData();
-                    }
-
                     if (note.NoteName.ToString().EndsWith("Sharp"))
                     {
                         if (ImGui.IsMouseHoveringRect(new(PianoRenderer.P.X + PianoRenderer.BlackNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width * 3 / 4, py1),
@@ -698,6 +692,12 @@ public class ScreenCanvas
                 DrawNoteAnnotations(drawList, index, note, whiteLeft, whiteLeft + PianoRenderer.Width, py1, py2, false, isRising, col);
             }
             index++;
+        }
+
+        // Outside the edit block: a drag released over the progress bar must still be committed and saved.
+        if (ImGui.IsMouseReleased(ImGuiMouseButton.Left) || ImGui.IsMouseReleased(ImGuiMouseButton.Right))
+        {
+            MidiEditing.FinishHandEdits();
         }
     }
 
