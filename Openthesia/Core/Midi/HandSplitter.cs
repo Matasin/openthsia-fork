@@ -45,7 +45,7 @@ public static class HandSplitter
         int LeftNoteCount);
 
     public static List<bool> Split(IReadOnlyList<Note> notes, IReadOnlyList<int> noteTracks) =>
-        SplitPracticedNotes(notes, noteTracks);
+        SplitPracticedNotes(notes, noteTracks, isLeftOut: null);
 
     /// <summary>
     /// Separates the playable notes and marks the few inner notes a two-hand arrangement cannot
@@ -53,11 +53,32 @@ public static class HandSplitter
     /// </summary>
     public static HandSplitResult SplitPlayable(IReadOnlyList<Note> notes, IReadOnlyList<int> noteTracks)
     {
+        // Nobody plays the assisted notes, so they must not pull a hand towards them.
         var isAssisted = AssistedNotes.Find(notes);
-        return new HandSplitResult(SplitPracticedNotes(notes, noteTracks), isAssisted);
+        var hands = SplitPracticedNotes(notes, noteTracks, isAssisted);
+        DrawWithNearerHand(notes, hands, isAssisted);
+        return new HandSplitResult(hands, isAssisted);
     }
 
-    private static List<bool> SplitPracticedNotes(IReadOnlyList<Note> notes, IReadOnlyList<int> noteTracks)
+    /// <summary>An assisted note is still drawn in a hand's colour: the hand with the nearer key at that onset.</summary>
+    private static void DrawWithNearerHand(IReadOnlyList<Note> notes, List<bool> hands, IReadOnlyList<bool> isAssisted)
+    {
+        foreach (var onset in Enumerable.Range(0, notes.Count).GroupBy(index => notes[index].Time))
+        {
+            var played = onset.Where(index => !isAssisted[index] && MidiChannels.IsPractice(notes[index].Channel)).ToList();
+            foreach (int index in onset.Where(index => isAssisted[index]))
+            {
+                int pitch = notes[index].NoteNumber;
+                int Distance(bool isRight) => played.Where(other => hands[other] == isRight)
+                    .Select(other => Math.Abs(notes[other].NoteNumber - pitch))
+                    .DefaultIfEmpty(int.MaxValue).Min();
+                hands[index] = Distance(isRight: true) < Distance(isRight: false);
+            }
+        }
+    }
+
+    private static List<bool> SplitPracticedNotes(IReadOnlyList<Note> notes, IReadOnlyList<int> noteTracks,
+        IReadOnlyList<bool>? isLeftOut)
     {
         var hands = Enumerable.Repeat(true, notes.Count).ToList();
 
@@ -68,7 +89,7 @@ public static class HandSplitter
         {
             /* Only the part being practised gets hands. Backing instruments are drawn as backing,
                and splitting them would drag the hand centres somewhere the piano is never played. */
-            if (!MidiChannels.IsPractice(notes[i].Channel))
+            if (!MidiChannels.IsPractice(notes[i].Channel) || isLeftOut?[i] == true)
             {
                 continue;
             }

@@ -321,6 +321,40 @@ public class HandSplitterTests
     }
 
     [Fact]
+    public void Splits_the_hands_as_if_the_assisted_notes_were_not_there()
+    {
+        // Assisted notes are left to the MIDI; they must not pull either hand towards them.
+        long beat = MidiBuilder.TicksPerQuarterNote;
+        // Found by a randomized search: with the assisted G#3 and A#3 in the input, F#3 of the first chord
+        // went to the left hand.
+        int[][] onsets = [[42, 43, 54, 56], [39, 50, 56, 58, 74, 86], [48, 81]];
+        var notes = onsets.SelectMany((pitches, onset) =>
+            pitches.Select(pitch => MidiBuilder.Note(pitch, onset * beat, beat))).ToList();
+
+        var split = HandSplitter.SplitPlayable(notes, []);
+
+        Assert.Equal([6, 7], Enumerable.Range(0, notes.Count).Where(index => split.IsAssisted[index]));
+        var played = Enumerable.Range(0, notes.Count).Where(index => !split.IsAssisted[index]).ToList();
+        var alone = HandSplitter.SplitPlayable(played.Select(index => notes[index]).ToList(), []);
+        Assert.Equal(alone.IsRightHand, played.Select(index => split.IsRightHand[index]));
+    }
+
+    [Fact]
+    public void Draws_an_assisted_note_in_the_hand_nearer_to_it()
+    {
+        var notes = new List<Note>
+        {
+            MidiBuilder.Note(36, 0), MidiBuilder.Note(48, 0), MidiBuilder.Note(58, 0),
+            MidiBuilder.Note(72, 0), MidiBuilder.Note(84, 0),
+        };
+
+        var split = HandSplitter.SplitPlayable(notes, []);
+
+        Assert.True(split.IsAssisted[2]);
+        Assert.False(split.IsRightHand[2]);
+    }
+
+    [Fact]
     public void Leaves_a_backing_part_alone()
     {
         var notes = new List<Note>
