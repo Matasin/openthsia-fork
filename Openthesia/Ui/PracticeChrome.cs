@@ -281,7 +281,52 @@ public static class PracticeChrome
             ImGui.GetWindowDrawList().AddRectFilled(at, at + new Vector2(width, square),
                 Palette.U32(new Vector4(1, 1, 1, 0.06f)), U(8));
             Cards.Text(at + new Vector2(U(12), (square - ImGui.GetTextLineHeight()) / 2), tempo, Palette.Secondary);
+
+            DrawTracksChip(x - gap, middle, square);
         }
+    }
+
+    /// <summary>
+    /// With part of the file silenced the screen looked the same as with all of it, so the choice is
+    /// named in the header. Clicking it opens the panel where it is made.
+    /// </summary>
+    private static void DrawTracksChip(float right, float middle, float square)
+    {
+        var tracks = MidiChannels.Channels
+            .Select(channel => (channel.Name, !MidiChannels.IsMuted(channel.Channel)))
+            .ToList();
+        string text = PlayScreenText.TracksChip(tracks);
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        float width = ImGui.CalcTextSize(text).X + U(24);
+        var at = new Vector2(right - width, middle - square / 2);
+        ImGui.SetCursorScreenPos(at);
+        bool clicked = ImGui.InvisibleButton("##tracks chip", new Vector2(width, square));
+        bool hovered = ImGui.IsItemHovered();
+        ImGui.SetItemTooltip("Choose which tracks play");
+
+        ImGui.GetWindowDrawList().AddRectFilled(at, at + new Vector2(width, square),
+            Palette.U32(new Vector4(1, 1, 1, hovered ? 0.12f : 0.06f)), U(8));
+        Cards.Text(at + new Vector2(U(12), (square - ImGui.GetTextLineHeight()) / 2), text, Palette.Text);
+
+        if (clicked && !ScreenCanvas.IsPracticePanelOpen)
+        {
+            ScreenCanvas.TogglePracticePanel();
+        }
+    }
+
+    /// <summary>White on the crimson left half, near-black on the green right half, grey when off.</summary>
+    public static Vector4 HandLabelColor(bool isLeft, bool isActive)
+    {
+        if (!isActive)
+        {
+            return Palette.Secondary;
+        }
+
+        return isLeft ? Vector4.One : Palette.Canvas;
     }
 
     private static void DrawHandSwitch(Vector2 origin, float width, float height)
@@ -290,27 +335,26 @@ public static class PracticeChrome
         drawList.AddRect(origin, origin + new Vector2(width * 2, height),
             Palette.U32(new Vector4(1, 1, 1, 0.09f)), U(8));
 
-        using AutoFont mono = new(FontController.Mono(12));
+        // The UI face at 15 px: the 12 px mono "R" in dark green on green read as faint.
+        using AutoFont letters = new(FontController.GetFontOfSize(15));
 
-        DrawHandHalf(origin, width, height, "L", Vector4.One, Palette.Rough,
+        DrawHandHalf(origin, width, height, "L", Palette.Rough,
             ScreenCanvasControls.LeftHandActive, () => ScreenCanvasControls.LeftHandActive =
                 !ScreenCanvasControls.LeftHandActive);
 
-        DrawHandHalf(origin + new Vector2(width, 0), width, height, "R", Palette.OnClean, Palette.Clean,
+        DrawHandHalf(origin + new Vector2(width, 0), width, height, "R", Palette.Clean,
             ScreenCanvasControls.RightHandActive, () => ScreenCanvasControls.RightHandActive =
                 !ScreenCanvasControls.RightHandActive);
     }
 
     private static void DrawHandHalf(
-        Vector2 origin, float width, float height, string label, Vector4 text, Vector4 fill, bool active, Action toggle)
+        Vector2 origin, float width, float height, string label, Vector4 fill, bool active, Action toggle)
     {
         var size = new Vector2(width, height);
 
         // The active hand is filled solid, so on and off can be told apart at a glance.
-        if (active)
-        {
-            ImGui.GetWindowDrawList().AddRectFilled(origin, origin + size, Palette.U32(fill), U(6));
-        }
+        ImGui.GetWindowDrawList().AddRectFilled(origin, origin + size,
+            Palette.U32(active ? fill : ImGuiTheme.HtmlToVec4("#1C1E22")), U(6));
 
         ImGui.SetCursorScreenPos(origin);
         if (ImGui.InvisibleButton($"##hand{label}", size))
@@ -321,7 +365,7 @@ public static class PracticeChrome
         ImGui.SetItemTooltip(label == "L" ? "Left hand on or off" : "Right hand on or off");
 
         var textSize = ImGui.CalcTextSize(label);
-        Cards.Text(origin + size / 2 - textSize / 2, label, active ? text : Palette.Tertiary);
+        Cards.Text(origin + size / 2 - textSize / 2, label, HandLabelColor(label == "L", active));
     }
 
     /// <summary>
@@ -388,7 +432,8 @@ public static class PracticeChrome
             ScreenCanvas.JumpTo(cursorSeconds);
         }
 
-        using (AutoFont label = new(FontController.LabelSmall))
+        // Letters in the 13 px UI face: at 6 px mono they vanished on the filled segments.
+        using (AutoFont label = new(FontController.GetFontOfSize(13)))
         {
             for (int section = 1; section < edges.Count; section++)
             {
@@ -428,7 +473,7 @@ public static class PracticeChrome
                 string letter = ((char)('A' + section - 1)).ToString();
                 var letterSize = ImGui.CalcTextSize(letter);
                 drawList.AddText((min + max) / 2 - letterSize / 2,
-                    Palette.U32(accuracy == null ? (isCurrent ? Palette.Text : Palette.Tertiary) : Palette.Canvas), letter);
+                    Palette.U32(accuracy == null ? (isCurrent ? Palette.Text : Palette.Secondary) : Palette.Canvas), letter);
 
                 if (!hovered)
                 {
@@ -439,6 +484,15 @@ public static class PracticeChrome
                     ? $"section {letter}  ·  {Clock(cursorSeconds)}  ·  {shown * 100:0}% last pass"
                     : $"section {letter}  ·  {Clock(cursorSeconds)}  ·  not played yet");
             }
+        }
+
+        // The stretch on repeat (a drill or a loop), outlined so it can be seen which bars are being worked.
+        if (PracticeLoop.IsActive)
+        {
+            var (loopFrom, loopTo) = PlaybackNoteLayout.SpanX(PracticeLoop.StartSeconds, PracticeLoop.EndSeconds,
+                duration, left, width);
+            drawList.AddRect(new Vector2(loopFrom - U(2), barTop - U(3)), new Vector2(loopTo + U(2), barTop + bar + U(3)),
+                Palette.U32(Palette.Warning), U(4), ImDrawFlags.None, U(2));
         }
 
         float playhead = left + Math.Clamp(MidiPlayer.Seconds / duration, 0, 1) * width;
@@ -613,7 +667,21 @@ public static class PracticeChrome
     }
 
     /// <summary>Height of the Arrange edit bar along the top of the canvas, or 0 outside Arrange.</summary>
-    public static float ArrangeBarHeight => ScreenCanvasControls.IsEditMode ? U(34) : 0;
+    /// <summary>
+    /// Sized from the buttons it holds: a fixed 34 px cut the buttons off at 1440x900, where the layout
+    /// unit shrinks with the window but the font does not.
+    /// </summary>
+    public static float ArrangeBarHeight =>
+        ScreenCanvasControls.IsEditMode ? PlaybackNoteLayout.BandHeight(BarButtonHeight, U(6)) : 0;
+
+    private static float BarButtonHeight =>
+        FontController.Font16_Icon12.FontSize + ImGui.GetStyle().FramePadding.Y * 2;
+
+    /// <summary>Height of the shortcut band under the Arrange bar, or 0 while the hints are hidden.</summary>
+    public static float HintsBandHeight =>
+        CoreSettings.ShowShortcutHints ? PlaybackNoteLayout.BandHeight(KeycapHeight, U(6)) : 0;
+
+    private static float KeycapHeight => Math.Max(U(22), FontController.Mono(12).FontSize + U(6));
 
     private static readonly IReadOnlyList<(string Keys, string Action)> ArrangeHints =
     [
@@ -653,34 +721,60 @@ public static class PracticeChrome
 
         DrawKeycaps(drawList, new Vector2(x, middle), ArrangeHints);
 
-        float button = U(26);
+        float button = BarButtonHeight;
         float right = canvasOrigin.X + width - U(20);
 
         using (AutoFont small = new(FontController.Font16_Icon12))
         {
-            string handsLabel = $"{FontAwesome6.WandMagic}  Auto hands";
+            string handsLabel = $"{FontAwesome6.Hands}  Auto hands";
             string fingersLabel = $"{FontAwesome6.WandMagicSparkles}  Auto fingers";
+            string doneLabel = $"{FontAwesome6.Check}  Done";
             float pad = U(24);
-            var xs = PlaybackNoteLayout.RightAlignedRow(right, U(8),
-                ImGui.CalcTextSize(fingersLabel).X + pad, ImGui.CalcTextSize(handsLabel).X + pad);
+            float fingersWidth = ImGui.CalcTextSize(fingersLabel).X + pad;
+            float handsWidth = ImGui.CalcTextSize(handsLabel).X + pad;
+            float doneWidth = ImGui.CalcTextSize(doneLabel).X + pad;
+            var xs = PlaybackNoteLayout.RightAlignedRow(right, U(8), fingersWidth, handsWidth, doneWidth);
+            float top = middle - button / 2;
 
-            ImGui.SetCursorScreenPos(new Vector2(xs[0], middle - button / 2));
             ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, U(6));
-            if (ImGui.Button($"{fingersLabel}##arrange fingers", new Vector2(ImGui.CalcTextSize(fingersLabel).X + pad, button)))
+            ImGui.SetCursorScreenPos(new Vector2(xs[0], top));
+            if (ImGui.Button($"{fingersLabel}##arrange fingers", new Vector2(fingersWidth, button)))
             {
                 MidiEditing.GenerateAutoFingerings();
                 MidiEditing.SaveData();
             }
             ImGui.SetItemTooltip("Generate fingering suggestions, keeping manual fingers");
 
-            ImGui.SetCursorScreenPos(new Vector2(xs[1], middle - button / 2));
-            if (ImGui.Button($"{handsLabel}##arrange hands", new Vector2(ImGui.CalcTextSize(handsLabel).X + pad, button)))
+            ImGui.SetCursorScreenPos(new Vector2(xs[1], top));
+            if (ImGui.Button($"{handsLabel}##arrange hands", new Vector2(handsWidth, button)))
             {
-                HandAssignments.ApplyAutoSplit();
-                MidiEditing.SaveData();
+                if (PlayScreenText.ShouldConfirmAutoHands(MidiEditing.HasSavedData()))
+                {
+                    ImGui.OpenPopup("Replace hand edits");
+                }
+                else
+                {
+                    ApplyAutoHands();
+                }
             }
             ImGui.SetItemTooltip("Separate the hands automatically again, discarding manual edits");
+
+            // The way out of Arrange, back to listening with the edits saved.
+            ImGui.SetCursorScreenPos(new Vector2(xs[2], top));
+            ImGui.PushStyleColor(ImGuiCol.Button, Palette.Clean);
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, ImGuiUtils.DarkenColor(Palette.Clean, 0.15f));
+            ImGui.PushStyleColor(ImGuiCol.ButtonActive, ImGuiUtils.DarkenColor(Palette.Clean, 0.3f));
+            ImGui.PushStyleColor(ImGuiCol.Text, Palette.OnClean);
+            if (ImGui.Button($"{doneLabel}##arrange done", new Vector2(doneWidth, button)))
+            {
+                MidiEditing.SaveData();
+                ScreenCanvasControls.SetEditMode(false);
+            }
+            ImGui.PopStyleColor(4);
+            ImGui.SetItemTooltip("Leave Arrange and listen to the piece");
             ImGui.PopStyleVar();
+
+            DrawAutoHandsConfirm();
 
             string edited = PlayScreenText.EditedFingers(LeftRightData.S_Fingers.Count(finger => finger > 0));
             if (edited.Length > 0)
@@ -690,24 +784,57 @@ public static class PracticeChrome
         }
     }
 
+    /// <summary>Auto hands and Auto fingers look alike but only one throws edits away, so that one asks.</summary>
+    private static void DrawAutoHandsConfirm()
+    {
+        bool isOpen = true;
+        if (!ImGui.BeginPopupModal("Replace hand edits", ref isOpen, ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            return;
+        }
+
+        ImGui.TextUnformatted("Separate the hands automatically again?");
+        ImGui.TextDisabled("Your saved hand edits for this piece will be replaced.");
+        ImGui.Spacing();
+
+        if (ImGui.Button("Cancel", new Vector2(U(110), 0)))
+        {
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Replace", new Vector2(U(110), 0)))
+        {
+            ApplyAutoHands();
+            ImGui.CloseCurrentPopup();
+        }
+
+        ImGui.EndPopup();
+    }
+
+    private static void ApplyAutoHands()
+    {
+        HandAssignments.ApplyAutoSplit();
+        MidiEditing.SaveData();
+    }
+
     /// <summary>Keys drawn as keycaps, each followed by what it does, so keys and actions do not run together.</summary>
     public static float DrawKeycaps(ImDrawListPtr drawList, Vector2 leftMiddle, IReadOnlyList<(string Keys, string Action)> hints,
         bool isMeasureOnly = false)
     {
         float x = leftMiddle.X;
-        float capHeight = U(20);
+        float capHeight = KeycapHeight;
 
         foreach (var (keys, action) in hints)
         {
             float capWidth;
-            using (AutoFont mono = new(FontController.Mono(11)))
+            using (AutoFont mono = new(FontController.Mono(12)))
             {
                 capWidth = ImGui.CalcTextSize(keys).X + U(10);
             }
 
             if (!isMeasureOnly)
             {
-                using AutoFont mono = new(FontController.Mono(11));
+                using AutoFont mono = new(FontController.Mono(12));
                 var capMin = new Vector2(x, leftMiddle.Y - capHeight / 2);
                 drawList.AddRectFilled(capMin, capMin + new Vector2(capWidth, capHeight),
                     Palette.U32(ImGuiTheme.HtmlToVec4("#1C1E22")), U(4));
@@ -764,7 +891,7 @@ public static class PracticeChrome
     private static string Clock(double seconds) =>
         TimeSpan.FromSeconds(Math.Max(0, seconds)).ToString(@"mm\:ss");
 
-    private static bool IconButton(string icon, Vector2 origin, float size, bool lit)
+    public static bool IconButton(string icon, Vector2 origin, float size, bool lit)
     {
         ImGui.SetCursorScreenPos(origin);
         ImGui.PushStyleColor(ImGuiCol.Button, lit ? Palette.Clean with { W = 0.16f } : new Vector4(1, 1, 1, 0.06f));

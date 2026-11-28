@@ -15,6 +15,9 @@ public class PlayModeWindow : ImGuiWindow
 
     protected override void OnImGui()
     {
+        // The top bar is laid out in the same units as the playback rail.
+        PracticeChrome.BeginFrame();
+
         Vector2 canvasSize = new(ImGui.GetContentRegionAvail().X, ImGui.GetContentRegionAvail().Y * 75 / 100);
         if (ImGui.BeginChild("Screen", canvasSize))
         {

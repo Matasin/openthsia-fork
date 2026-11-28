@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using Openthesia.Enums;
 
 namespace Openthesia.Ui;
@@ -69,7 +70,8 @@ public static class PlaybackNoteLayout
             : blockBottom - BadgeInset - radius;
         float center = Math.Clamp(anchored, minCenter, Math.Max(minCenter, maxCenter));
 
-        if (noteTextHeight <= 0)
+        // Held at an edge, the badge has left its spot on the block, so the text would collide with it.
+        if (noteTextHeight <= 0 || center != anchored)
         {
             return new FingerBadgePlacement(center, false, null);
         }
@@ -84,11 +86,44 @@ public static class PlaybackNoteLayout
         return new FingerBadgePlacement(center, false, fits ? textTop : null);
     }
 
-    /// <summary>22 px on a white-key block, 16 px on a black-key one, overflowing a narrow block by 2 px at most.</summary>
-    public static float FingerBadgeRadius(bool isBlackKey, float scale, float blockWidth)
+    /// <summary>
+    /// One 20 px badge on every block. Black keys are where finger choice matters most, so their badge
+    /// is not shrunk to the narrow block: it overflows it, drawn above the block.
+    /// </summary>
+    public static float FingerBadgeRadius(bool isBlackKey, float scale, float blockWidth) => 10f * scale;
+
+    /// <summary>Height of a band that holds content of a given height with padding above and below.</summary>
+    public static float BandHeight(float contentHeight, float padding) => contentHeight + padding * 2;
+
+    /// <summary>Where a stretch of the piece falls on a strip drawn from left over width, clamped to it.</summary>
+    public static (float From, float To) SpanX(double startSeconds, double endSeconds, double duration, float left, float width)
     {
-        float design = (isBlackKey ? 8f : 11f) * scale;
-        return Math.Min(design, blockWidth / 2 + 2);
+        if (duration <= 0)
+        {
+            return (left, left);
+        }
+
+        float from = left + (float)Math.Clamp(startSeconds / duration, 0, 1) * width;
+        float to = left + (float)Math.Clamp(endSeconds / duration, 0, 1) * width;
+        return (from, to);
+    }
+
+    /// <summary>
+    /// Whether text on a block of this colour should be dark. Chosen by contrast, so a note name is
+    /// readable on the green hand (white there was 1.45:1) and on the crimson one alike.
+    /// </summary>
+    public static bool IsDarkTextOn(Vector4 color)
+    {
+        double background = RelativeLuminance(color);
+        double againstWhite = 1.05 / (background + 0.05);
+        double againstDark = (background + 0.05) / (RelativeLuminance(new Vector4(0x0B / 255f, 0x0C / 255f, 0x0E / 255f, 1)) + 0.05);
+        return againstDark > againstWhite;
+    }
+
+    private static double RelativeLuminance(Vector4 color)
+    {
+        static double Channel(float c) => c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+        return 0.2126 * Channel(color.X) + 0.7152 * Channel(color.Y) + 0.0722 * Channel(color.Z);
     }
 
     /// <summary>Left edges of controls laid side by side against a right edge, in left-to-right order.</summary>
@@ -211,6 +246,36 @@ public static class PlayScreenText
             ? $"{audible[0].Name} only (1 of {total})"
             : $"{audible.Count} of {total} tracks";
     }
+
+    private const int MaxChipNameLength = 12;
+
+    /// <summary>Header chip for a partial track choice, so silent accompaniment has a visible reason.</summary>
+    public static string TracksChip(IReadOnlyList<(string Name, bool IsAudible)> tracks)
+    {
+        int audible = tracks.Count(track => track.IsAudible);
+        if (tracks.Count <= 1 || audible == tracks.Count)
+        {
+            return "";
+        }
+
+        if (audible == 0)
+        {
+            return "ALL MUTED";
+        }
+
+        // A long instrument name ran into the clock at 1440 px, so only a short one is named.
+        string name = tracks.First(track => track.IsAudible).Name;
+        return audible == 1 && name.Length <= MaxChipNameLength
+            ? $"{name.ToUpperInvariant()} ONLY"
+            : $"{audible} OF {tracks.Count} TRACKS";
+    }
+
+    public static string FreePlayHint(bool hasInput) => hasInput
+        ? "Play any key. Notes rise from the keyboard."
+        : "No MIDI keyboard chosen. Choose one in Devices, then play any key.";
+
+    /// <summary>Auto hands discards saved hand edits, so it asks first when there are any.</summary>
+    public static bool ShouldConfirmAutoHands(bool hasSavedEdits) => hasSavedEdits;
 
     public static string EditedFingers(int count) => count switch
     {

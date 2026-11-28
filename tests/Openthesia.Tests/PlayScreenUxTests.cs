@@ -86,19 +86,26 @@ public class FingerBadgePlacementTests
     }
 
     [Theory]
-    [InlineData(false, 1f, 36f, 11f)]
-    [InlineData(true, 1f, 18f, 8f)]
-    [InlineData(false, 2f, 72f, 22f)]
-    public void Is_22_px_on_white_keys_and_16_px_on_black_keys(bool isBlackKey, float scale, float blockWidth, float expected)
+    [InlineData(false, 1f, 36f)]
+    [InlineData(true, 1f, 14f)]
+    [InlineData(true, 1f, 10f)]
+    public void Is_one_20_px_badge_on_every_block(bool isBlackKey, float scale, float blockWidth)
     {
-        Assert.Equal(expected, PlaybackNoteLayout.FingerBadgeRadius(isBlackKey, scale, blockWidth));
+        Assert.Equal(10f, PlaybackNoteLayout.FingerBadgeRadius(isBlackKey, scale, blockWidth));
     }
 
     [Fact]
-    public void Overflows_a_narrow_block_by_two_pixels_at_most()
+    public void Scales_with_the_display()
     {
-        Assert.Equal(8f, PlaybackNoteLayout.FingerBadgeRadius(true, 1f, 14f));
-        Assert.Equal(5f + 2f, PlaybackNoteLayout.FingerBadgeRadius(true, 1f, 10f));
+        Assert.Equal(20f, PlaybackNoteLayout.FingerBadgeRadius(false, 2f, 72f));
+    }
+
+    [Fact]
+    public void Drops_the_note_text_when_the_badge_is_held_at_the_top()
+    {
+        var badge = PlaybackNoteLayout.PlaceFingerBadge(-400f, CanvasTop + 20f, CanvasTop, CanvasBottom, Radius, 12f, false);
+
+        Assert.Null(badge.NoteTextTop);
     }
 }
 
@@ -241,14 +248,65 @@ public class PanelTextTests
     }
 
     [Fact]
-    public void Keeps_the_practice_panel_closed_until_asked_for()
+    public void Keeps_the_practice_panel_open_so_tempo_tracks_and_accuracy_stay_visible()
     {
-        Assert.False(ScreenCanvas.IsPracticePanelOpen);
+        Assert.True(ScreenCanvas.IsPracticePanelOpen);
+    }
+
+    [Fact]
+    public void Names_a_partial_track_choice_in_the_header()
+    {
+        Assert.Equal("", PlayScreenText.TracksChip(new[] { ("Piano", true) }));
+        Assert.Equal("", PlayScreenText.TracksChip(new[] { ("Piano", true), ("Strings", true) }));
+        Assert.Equal("PIANO ONLY", PlayScreenText.TracksChip(new[] { ("Piano", true), ("Strings", false) }));
+        Assert.Equal("2 OF 3 TRACKS", PlayScreenText.TracksChip(new[] { ("Piano", true), ("Strings", true), ("Drums", false) }));
+        Assert.Equal("ALL MUTED", PlayScreenText.TracksChip(new[] { ("Piano", false), ("Strings", false) }));
+        Assert.Equal("1 OF 2 TRACKS", PlayScreenText.TracksChip(new[] { ("Acoustic Grand Piano", true), ("Strings", false) }));
+    }
+
+    [Theory]
+    [InlineData(true, "Play any key. Notes rise from the keyboard.")]
+    [InlineData(false, "No MIDI keyboard chosen. Choose one in Devices, then play any key.")]
+    public void Says_what_to_do_on_an_empty_free_play_canvas(bool hasInput, string expected)
+    {
+        Assert.Equal(expected, PlayScreenText.FreePlayHint(hasInput));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void Asks_before_auto_hands_replaces_saved_edits(bool hasSavedEdits, bool expected)
+    {
+        Assert.Equal(expected, PlayScreenText.ShouldConfirmAutoHands(hasSavedEdits));
     }
 }
 
 public class RowLayoutTests
 {
+    [Fact]
+    public void Sizes_a_band_from_what_it_holds()
+    {
+        Assert.Equal(38f, PlaybackNoteLayout.BandHeight(26f, 6f));
+    }
+
+    [Fact]
+    public void Maps_a_time_span_onto_the_ribbon()
+    {
+        var (from, to) = PlaybackNoteLayout.SpanX(30, 60, 120, 100f, 400f);
+
+        Assert.Equal(200f, from);
+        Assert.Equal(300f, to);
+    }
+
+    [Fact]
+    public void Clamps_a_span_to_the_ribbon()
+    {
+        var (from, to) = PlaybackNoteLayout.SpanX(-5, 500, 120, 100f, 400f);
+
+        Assert.Equal(100f, from);
+        Assert.Equal(500f, to);
+    }
+
     [Fact]
     public void Lays_a_row_out_from_the_right_edge_without_overlap()
     {
@@ -275,5 +333,26 @@ public class PracticeChromeColourTests
         Assert.Equal(Openthesia.Ui.Helpers.Palette.Warning, PracticeChrome.StreakColor(5));
         Assert.Equal(Openthesia.Ui.Helpers.Palette.Warning, PracticeChrome.ModeChipAccent(PlayMode.Drill));
         Assert.NotEqual(Openthesia.Ui.Helpers.Palette.Rough, PracticeChrome.ModeChipAccent(PlayMode.Practice));
+    }
+}
+
+public class ContrastTests
+{
+    private static readonly System.Numerics.Vector4 Green = new(0x15 / 255f, 0xCB / 255f, 0x44 / 255f, 1f);
+    private static readonly System.Numerics.Vector4 Crimson = new(0xD4 / 255f, 0x08 / 255f, 0x4A / 255f, 1f);
+
+    [Fact]
+    public void Writes_dark_on_the_green_hand_and_white_on_the_crimson_hand()
+    {
+        Assert.True(PlaybackNoteLayout.IsDarkTextOn(Green));
+        Assert.False(PlaybackNoteLayout.IsDarkTextOn(Crimson));
+    }
+
+    [Theory]
+    [InlineData(true, true, 1f)]
+    [InlineData(false, true, 0.0392f)]
+    public void Labels_the_active_hand_toggle_readably(bool isLeft, bool isActive, float expectedRed)
+    {
+        Assert.Equal(expectedRed, PracticeChrome.HandLabelColor(isLeft, isActive).X, 3);
     }
 }

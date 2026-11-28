@@ -32,7 +32,7 @@ public class ScreenCanvas
     /// <summary>The falling-note area, which the read-outs float inside without covering a note.</summary>
     public static Vector2 CanvasSize { get; private set; }
 
-    private static bool _practicePanelOpen;
+    private static bool _practicePanelOpen = true;
 
     private const float MinPlaybackSpeed = 0.25f;
     private const float MaxPlaybackSpeed = 2f;
@@ -96,6 +96,12 @@ public class ScreenCanvas
         return a + (b - a) * t;
     }
     
+    /// <summary>Top of the falling-note area, under the Arrange bar and the shortcut band when shown.</summary>
+    private static float NoteAreaTop => CanvasPos.Y + PracticeChrome.ArrangeBarHeight + PracticeChrome.HintsBandHeight;
+
+    /// <summary>Badges stop below the C1-C8 lane labels, so the two never collide.</summary>
+    private static float BadgeAreaTop => NoteAreaTop + ImGuiUtils.Scaled(24);
+
     private static readonly Vector4 EditedFingerCol = new(1f, 0.82f, 0.4f, 1f);
 
     /// <summary>Everything outside the part being practised: heard, shown faintly, never waited for.</summary>
@@ -639,7 +645,8 @@ public class ScreenCanvas
                     drawList.AddRect(new Vector2(blackLeft - 1, py1 - 1), new Vector2(blackLeft + PianoRenderer.Width / 2 + 1, py2 + 1),
                         ImGui.GetColorU32(Vector4.One), CoreSettings.NoteRoundness, ImDrawFlags.None, 2f * FontController.DSF);
                 }
-                DrawNoteAnnotations(drawList, index, note, blackLeft, blackLeft + PianoRenderer.Width / 2, py1, py2, true, isRising);
+                DrawNoteAnnotations(drawList, index, note, blackLeft, blackLeft + PianoRenderer.Width / 2, py1, py2, true, isRising,
+                    ImGui.ColorConvertU32ToFloat4(GetSharpColor(index)));
             }
             else
             {
@@ -683,7 +690,7 @@ public class ScreenCanvas
                     drawList.AddRect(new Vector2(whiteLeft - 1, py1 - 1), new Vector2(whiteLeft + PianoRenderer.Width + 1, py2 + 1),
                         ImGui.GetColorU32(Vector4.One), CoreSettings.NoteRoundness, ImDrawFlags.None, 2f * FontController.DSF);
                 }
-                DrawNoteAnnotations(drawList, index, note, whiteLeft, whiteLeft + PianoRenderer.Width, py1, py2, false, isRising);
+                DrawNoteAnnotations(drawList, index, note, whiteLeft, whiteLeft + PianoRenderer.Width, py1, py2, false, isRising, col);
             }
             index++;
         }
@@ -858,6 +865,7 @@ public class ScreenCanvas
 
             if (playMode)
             {
+                DrawFreePlayBar();
                 DrawPlayModeControls();
                 DrawPlayModeRightControls();
                 DrawSharedControls(playMode);
@@ -867,9 +875,12 @@ public class ScreenCanvas
             GetPlaybackInputs();
             DrawCountIn();
 
+            // The bars are opaque rows of their own: notes pass under them, badges stop below them.
             float arrangeBar = PracticeChrome.ArrangeBarHeight;
-            var bandOrigin = CanvasPos + new Vector2(0, arrangeBar);
             PracticeChrome.DrawArrangeBar(CanvasPos, CanvasSize.X);
+            DrawShortcutHints(CanvasPos + new Vector2(0, arrangeBar));
+
+            var bandOrigin = new Vector2(CanvasPos.X, NoteAreaTop);
             DrawOctaveLabels(bandOrigin);
 
             PracticeChrome.DrawSectionBadge(bandOrigin);
@@ -877,7 +888,6 @@ public class ScreenCanvas
             {
                 PracticeChrome.DrawRunStats(CanvasPos, CanvasSize);
             }
-            DrawShortcutHints(bandOrigin);
         }
     }
 
@@ -1027,24 +1037,25 @@ public class ScreenCanvas
     /// </summary>
     private static void DrawShortcutHints(Vector2 bandOrigin)
     {
-        if (!CoreSettings.ShowShortcutHints)
+        float height = PracticeChrome.HintsBandHeight;
+        if (height <= 0)
             return;
 
-        /* On a plate, keys as keycaps: drawn straight on the canvas, notes ran through the words and
-           "left right seek up down speed" read as one phrase. */
+        /* A band of its own above the notes: as a plate over the canvas it hid the finger of every note
+           entering at the top. Keys are keycaps, so "left right seek up down speed" no longer runs together. */
         var drawList = ImGui.GetWindowDrawList();
-        float padding = ImGuiUtils.Scaled(8);
-        float height = ImGuiUtils.Scaled(32);
-        var close = ImGuiUtils.FixedSize(new Vector2(20));
+        float width = CanvasSize.X;
+        drawList.AddRectFilled(bandOrigin, bandOrigin + new Vector2(width, height), Palette.U32(ImGuiTheme.HtmlToVec4("#0D0F13")));
+        drawList.AddLine(bandOrigin + new Vector2(0, height), bandOrigin + new Vector2(width, height), Palette.U32(Palette.Hairline));
+
+        var close = new Vector2(ImGuiUtils.Scaled(22));
+        float gap = ImGuiUtils.Scaled(12);
         float hintsWidth = PracticeChrome.DrawKeycaps(drawList, Vector2.Zero, PlayScreenText.ShortcutHints, isMeasureOnly: true);
-        float width = hintsWidth + padding * 3 + close.X;
-        var min = new Vector2((ImGui.GetIO().DisplaySize.X - width) / 2, bandOrigin.Y + ImGuiUtils.Scaled(32));
+        float left = bandOrigin.X + (width - hintsWidth - gap - close.X) / 2;
+        float middle = bandOrigin.Y + height / 2;
+        PracticeChrome.DrawKeycaps(drawList, new Vector2(left, middle), PlayScreenText.ShortcutHints);
 
-        drawList.AddRectFilled(min, min + new Vector2(width, height),
-            ImGui.GetColorU32(Palette.Canvas with { W = 0.85f }), ImGuiUtils.Scaled(8));
-        PracticeChrome.DrawKeycaps(drawList, new Vector2(min.X + padding, min.Y + height / 2), PlayScreenText.ShortcutHints);
-
-        ImGui.SetCursorScreenPos(new Vector2(min.X + width - padding - close.X, min.Y + (height - close.Y) / 2));
+        ImGui.SetCursorScreenPos(new Vector2(left + hintsWidth + gap, middle - close.Y / 2));
         using (AutoFont small = new(FontController.Font16_Icon12))
         {
             ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, Vector2.Zero);
@@ -1346,7 +1357,8 @@ public class ScreenCanvas
         // Under the rail on the right, where it hangs off the button that opened it.
         float width = ImGuiUtils.FixedSize(new Vector2(230)).X;
         ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - width - ImGuiUtils.Scaled(20),
-            PracticeChrome.U(PracticeChrome.RailHeight + PracticeChrome.RibbonHeight) + ImGuiUtils.Scaled(14)));
+            PracticeChrome.U(PracticeChrome.RailHeight + PracticeChrome.RibbonHeight)
+            + PracticeChrome.ArrangeBarHeight + PracticeChrome.HintsBandHeight + ImGuiUtils.Scaled(14)));
 
         ImGui.PushStyleColor(ImGuiCol.ChildBg, Palette.Panel);
         ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, ImGuiUtils.Scaled(Cards.Radius));
@@ -1505,7 +1517,8 @@ public class ScreenCanvas
         }
 
         // Drawn at the font's own size: a scaled glyph goes soft, which is what made the old digit hard to read.
-        var digitFont = FontController.GetFontOfSize(isBlackKey ? 13 : 17);
+        // One digit size on every block, black keys included.
+        var digitFont = FontController.GetFontOfSize(15);
         string digit = finger.ToString();
         var at = center - digitFont.CalcTextSizeA(digitFont.FontSize, float.MaxValue, 0, digit) / 2;
         drawList.AddText(digitFont, digitFont.FontSize, new Vector2(MathF.Round(at.X), MathF.Round(at.Y)),
@@ -1518,7 +1531,7 @@ public class ScreenCanvas
     /// it, so "G" and "3" cannot run together into "G3".
     /// </summary>
     private static void DrawNoteAnnotations(ImDrawListPtr drawList, int index, Note note,
-        float left, float right, float top, float bottom, bool isBlackKey, bool isRising)
+        float left, float right, float top, float bottom, bool isBlackKey, bool isRising, Vector4 blockColor)
     {
         int finger = ShowFingerings ? MidiEditing.GetFinger(index) : 0;
         string noteText = ShowTextNotes ? PlayScreenText.NoteText(TextType, note.NoteNumber, note.Velocity) : "";
@@ -1528,9 +1541,12 @@ public class ScreenCanvas
         var textFont = FontController.Label;
         float textSize = textFont.FontSize;
         float centerX = (left + right) / 2;
-        float canvasTop = CanvasPos.Y + PracticeChrome.ArrangeBarHeight;
+        float canvasTop = BadgeAreaTop;
         float canvasBottom = PianoRenderer.P.Y;
-        uint textColor = ImGui.GetColorU32(new Vector4(1, 1, 1, 0.78f));
+        // Picked per block: white at 75% measured 1.45:1 on the green hand.
+        uint textColor = ImGui.GetColorU32(PlaybackNoteLayout.IsDarkTextOn(blockColor)
+            ? Palette.Canvas with { W = 0.85f }
+            : Vector4.One);
 
         if (finger == 0)
         {
@@ -1725,13 +1741,27 @@ public class ScreenCanvas
         ImGui.PopFont();
     }
 
+    /// <summary>The band under the free-play controls, drawn first so every control sits on top of it.</summary>
+    private static void DrawFreePlayBar()
+    {
+        float bar = PracticeChrome.U(PracticeChrome.RailHeight);
+        var drawList = ImGui.GetWindowDrawList();
+        drawList.AddRectFilled(CanvasPos, CanvasPos + new Vector2(CanvasSize.X, bar), Palette.U32(Palette.Rail));
+        drawList.AddLine(CanvasPos + new Vector2(0, bar), CanvasPos + new Vector2(CanvasSize.X, bar), Palette.U32(Palette.Hairline));
+    }
+
     private static void DrawSharedControls(bool playMode)
     {
+        // TOP BAR: the same band, chevron and title as the playback screen, so both read as one app.
+        float bar = PracticeChrome.U(PracticeChrome.RailHeight);
+        float square = PracticeChrome.U(38);
+        float padding = PracticeChrome.U(20);
+        float middle = CanvasPos.Y + bar / 2;
+
         // BACK BUTTON
-        ImGui.PushFont(FontController.Font16_Icon16);
         ImGui.BeginDisabled(ScreenRecorder.Status == RecorderStatus.Recording);
-        ImGui.SetCursorScreenPos(new(ImGuiUtils.FixedSize(new Vector2(25)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
-        if (ImGui.Button($"{FontAwesome6.ArrowLeftLong}  Back", ImGuiUtils.FixedSize(new Vector2(100, 50))) || ImGui.IsKeyPressed(ImGuiKey.Escape, false))
+        if (PracticeChrome.IconButton(FontAwesome6.ChevronLeft, new Vector2(CanvasPos.X + padding, middle - square / 2), square, false)
+            || ImGui.IsKeyPressed(ImGuiKey.Escape, false))
         {
             MidiPlayer.PausePlayback();
             MidiPlayer.Playback?.MoveToStart();
@@ -1745,33 +1775,46 @@ public class ScreenCanvas
             WindowsManager.SetWindow(route);
         }
         ImGui.EndDisabled();
-        ImGui.PopFont();
+        ImGui.SetItemTooltip("Back");
+
+        float titleRight;
+        using (AutoFont title = new(FontController.GetFontOfSize(17)))
+        {
+            var titleAt = new Vector2(CanvasPos.X + padding + square + PracticeChrome.U(20), middle - ImGui.GetTextLineHeight() / 2);
+            Cards.Text(titleAt, "Free play", Palette.Text);
+            titleRight = titleAt.X + ImGui.CalcTextSize("Free play").X;
+        }
 
         var neonIcon = CoreSettings.NeonFx ? FontAwesome6.Lightbulb : FontAwesome6.PowerOff;
 
-        // GLOW BUTTON, then the two hand colours, each with its name beside it.
-        ImGui.SetCursorScreenPos(new(ImGuiUtils.FixedSize(new Vector2(25)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(110)).Y));
+        // GLOW BUTTON, then the note colours, on a row under the bar.
+        float rowTop = CanvasPos.Y + bar + PracticeChrome.U(12);
         ImGui.PushFont(FontController.Font16_Icon12);
-        if (ImGui.Button($"{neonIcon}  Glow", new Vector2(0, ImGuiUtils.FixedSize(new Vector2(35)).Y)))
+        ImGui.SetCursorScreenPos(new(CanvasPos.X + padding, rowTop));
+        if (ImGui.Button($"{neonIcon}  Glow", new Vector2(0, square)))
         {
             CoreSettings.SetNeonFx(!CoreSettings.NeonFx);
         }
         ImGui.SetItemTooltip(CoreSettings.NeonFx ? "Turn the note glow off" : "Turn the note glow on");
 
-        float swatchY = CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(110)).Y +
-            (ImGuiUtils.FixedSize(new Vector2(35)).Y - ImGui.GetFrameHeight()) / 2;
+        float swatchY = rowTop + (square - ImGui.GetFrameHeight()) / 2;
+        ImGui.SameLine(0, PracticeChrome.U(20));
+        ImGui.SetCursorScreenPos(new(ImGui.GetCursorScreenPos().X, swatchY + ImGui.GetStyle().FramePadding.Y));
+        ImGui.TextDisabled("Note colours");
 
         // LEFT HAND COLOR PICKER
-        ImGui.SameLine(0, ImGuiUtils.Scaled(16));
+        ImGui.SameLine(0, PracticeChrome.U(10));
         ImGui.SetCursorScreenPos(new(ImGui.GetCursorScreenPos().X, swatchY));
         ImGui.ColorEdit4("Left hand##colour", ref ThemeManager.LeftHandCol, ImGuiColorEditFlags.NoInputs
             | ImGuiColorEditFlags.NoDragDrop | ImGuiColorEditFlags.NoOptions | ImGuiColorEditFlags.NoAlpha);
+        ImGui.SetItemTooltip("Change the left hand's note colour");
 
         // RIGHT HAND COLOR PICKER
-        ImGui.SameLine(0, ImGuiUtils.Scaled(16));
+        ImGui.SameLine(0, PracticeChrome.U(16));
         ImGui.SetCursorScreenPos(new(ImGui.GetCursorScreenPos().X, swatchY));
         ImGui.ColorEdit4("Right hand##colour", ref ThemeManager.RightHandCol, ImGuiColorEditFlags.NoInputs
             | ImGuiColorEditFlags.NoDragDrop | ImGuiColorEditFlags.NoOptions | ImGuiColorEditFlags.NoAlpha);
+        ImGui.SetItemTooltip("Change the right hand's note colour");
         ImGui.PopFont();
 
         if (!playMode)
@@ -1781,8 +1824,9 @@ public class ScreenCanvas
 
         if (CoreSettings.SoundEngine == SoundEngine.SoundFonts)
         {
-            // SOUNDFONTS DROPDOWN LIST
-            ImGui.SetCursorScreenPos(new(ImGuiUtils.FixedSize(new Vector2(140)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
+            // SOUNDFONTS DROPDOWN LIST, in the bar after the title
+            using AutoFont soundFont = new(FontController.Font16_Icon12);
+            ImGui.SetCursorScreenPos(new(titleRight + PracticeChrome.U(24), middle - ImGui.GetFrameHeight() / 2));
             if (ImGui.BeginCombo("##SoundFont", $"{FontAwesome6.Music}  {SoundFontPlayer.ActiveSoundFont}", ImGuiComboFlags.HeightLargest | ImGuiComboFlags.WidthFitPreview))
             {
                 foreach (var folderPath in SoundFontsPathsManager.SoundFontsPaths)
@@ -1807,7 +1851,7 @@ public class ScreenCanvas
             var name = instrument == null ? "No Plugin Instrument" : instrument.PluginName;
 
             // PLUGINS DROPDOWN LIST
-            ImGui.SetCursorScreenPos(new(ImGuiUtils.FixedSize(new Vector2(140)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
+            ImGui.SetCursorScreenPos(new(titleRight + PracticeChrome.U(24), middle - ImGui.GetFrameHeight() / 2));
             if (ImGui.BeginCombo("##Plugins", name, ImGuiComboFlags.HeightLargest | ImGuiComboFlags.WidthFitPreview))
             {
                 ImGui.SeparatorText("Instrument");
@@ -1871,33 +1915,49 @@ public class ScreenCanvas
         }
 #endif
 
-        // SUSTAIN PEDAL BUTTON
-        // ImageButton padding according to https://github.com/ocornut/imgui/issues/6901#issuecomment-1749178625
-        var imagePadding = ImGui.GetStyle().FramePadding * 2.0f;
-        ImGui.SetCursorPos(ImGui.GetWindowSize() - ImGuiUtils.FixedSize(new Vector2(65) + imagePadding));
-        if (ImGui.ImageButton("SustainBtn", IOHandle.SustainPedalActive ? Drawings.SustainPedalOn : Drawings.SustainPedalOff, 
-                ImGuiUtils.FixedSize(new Vector2(50))))
+        // SUSTAIN PEDAL: a pill that fills green while the pedal is down, in place of the sketch image.
+        using (AutoFont pedalFont = new(FontController.Font16_Icon12))
         {
-            IOHandle.OnEventReceived(null, new Melanchall.DryWetMidi.Multimedia.MidiEventReceivedEventArgs(
-                new ControlChangeEvent(ControlUtilities.AsSevenBitNumber(ControlName.DamperPedal),
-                new SevenBitNumber((byte)(IOHandle.SustainPedalActive ? 0 : 100)))));
-            DevicesManager.ODevice?.SendEvent(new ControlChangeEvent(new SevenBitNumber(64), new SevenBitNumber((byte)(IOHandle.SustainPedalActive ? 0 : 100))));
+            bool isDown = IOHandle.SustainPedalActive;
+            var pedalSize = new Vector2(PracticeChrome.U(84), square);
+            ImGui.SetCursorScreenPos(CanvasPos + CanvasSize - pedalSize - new Vector2(padding, PracticeChrome.U(16)));
+            ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, square / 2);
+            if (isDown)
+            {
+                ImGui.PushStyleColor(ImGuiCol.Button, Palette.Clean);
+                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, ImGuiUtils.DarkenColor(Palette.Clean, 0.15f));
+                ImGui.PushStyleColor(ImGuiCol.Text, Palette.OnClean);
+            }
+            if (ImGui.Button("Pedal##sustain", pedalSize))
+            {
+                IOHandle.OnEventReceived(null, new Melanchall.DryWetMidi.Multimedia.MidiEventReceivedEventArgs(
+                    new ControlChangeEvent(ControlUtilities.AsSevenBitNumber(ControlName.DamperPedal),
+                    new SevenBitNumber((byte)(isDown ? 0 : 100)))));
+                DevicesManager.ODevice?.SendEvent(new ControlChangeEvent(new SevenBitNumber(64), new SevenBitNumber((byte)(isDown ? 0 : 100))));
+            }
+            if (isDown)
+            {
+                ImGui.PopStyleColor(3);
+            }
+            ImGui.PopStyleVar();
+            ImGui.SetItemTooltip(isDown ? "Sustain pedal is down. Click to lift it." : "Sustain pedal. Click to hold it down.");
         }
-        ImGui.SetItemTooltip(IOHandle.SustainPedalActive ? "Sustain pedal is down. Click to lift it." : "Sustain pedal. Click to hold it down.");
     }
 
     private static void DrawPlayModeControls()
     {
         // Each control says what it does: three bare icons left recording to trial and error.
-        float buttonWidth = ImGuiUtils.FixedSize(new Vector2(110)).X;
+        float buttonWidth = PracticeChrome.U(104);
+        float controlHeight = PracticeChrome.U(38);
         float rowWidth = buttonWidth * 3 + ImGui.GetStyle().ItemSpacing.X * 2;
-        ImGui.SetNextWindowPos(new Vector2(ImGui.GetIO().DisplaySize.X / 2 - rowWidth / 2, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
-        if (ImGui.BeginChild("Player controls", new Vector2(rowWidth, ImGuiUtils.FixedSize(new Vector2(50)).Y), ImGuiChildFlags.None, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+        float barMiddle = CanvasPos.Y + PracticeChrome.U(PracticeChrome.RailHeight) / 2;
+        ImGui.SetNextWindowPos(new Vector2(ImGui.GetIO().DisplaySize.X / 2 - rowWidth / 2, barMiddle - controlHeight / 2));
+        if (ImGui.BeginChild("Player controls", new Vector2(rowWidth, controlHeight), ImGuiChildFlags.None, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
             var recordColor = MidiRecording.IsRecording() ? new Vector4(1, 0, 0, 1) : Vector4.One;
 
             // RECORD BUTTON
-            ImGui.PushFont(FontController.Font16_Icon16);
+            ImGui.PushFont(FontController.Font16_Icon12);
             ImGuiTheme.Style.Colors[(int)ImGuiCol.Text] = recordColor;
             if (ImGui.Button($"{FontAwesome6.CircleDot}  {(MidiRecording.IsRecording() ? "Recording" : "Record")}", new(buttonWidth, ImGui.GetWindowSize().Y)))
             {
@@ -1905,13 +1965,13 @@ public class ScreenCanvas
             }
             ImGuiTheme.Style.Colors[(int)ImGuiCol.Text] = Vector4.One;
             ImGui.SameLine();
-            // STOP BUTTON
-            ImGuiTheme.Style.Colors[(int)ImGuiCol.Text] = new(0.70f, 0.22f, 0.22f, 1);
+            // STOP BUTTON: plain text, disabled while nothing records. Red on grey read as an error at 2.95:1.
+            ImGui.BeginDisabled(!MidiRecording.IsRecording());
             if (ImGui.Button($"{FontAwesome6.Stop}  Stop", new(buttonWidth, ImGui.GetWindowSize().Y)))
             {
                 MidiRecording.StopRecording();
             }
-            ImGuiTheme.Style.Colors[(int)ImGuiCol.Text] = Vector4.One;
+            ImGui.EndDisabled();
             ImGui.SameLine();
             // SAVE RECORDING BUTTON
             if (ImGui.Button($"{FontAwesome6.SdCard}  Save", new(buttonWidth, ImGui.GetWindowSize().Y)))
@@ -1951,15 +2011,20 @@ public class ScreenCanvas
         if (MidiRecording.IsRecording())
             return;
 
+        using AutoFont controls = new(FontController.Font16_Icon12);
+
         // Laid out from the right edge, so the fullscreen button can no longer sit on "recording".
-        float square = ImGuiUtils.FixedSize(new Vector2(50)).X;
-        float recordingWidth = ImGuiUtils.FixedSize(new Vector2(180)).X;
-        float right = ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(20)).X;
-        var xs = PlaybackNoteLayout.RightAlignedRow(right, ImGuiUtils.Scaled(8), recordingWidth, square);
-        float top = CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y;
+        float square = PracticeChrome.U(38);
+        float padding = PracticeChrome.U(20);
+        float bar = PracticeChrome.U(PracticeChrome.RailHeight);
+        float recordingWidth = ImGui.CalcTextSize("View last recording").X + PracticeChrome.U(28);
+        float right = CanvasPos.X + CanvasSize.X - padding;
+        var xs = PlaybackNoteLayout.RightAlignedRow(right, PracticeChrome.U(8), recordingWidth, square);
+        float top = CanvasPos.Y + (bar - square) / 2;
 
         // VIEW LAST RECORDING BUTTON
         ImGui.SetCursorScreenPos(new(xs[0], top));
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, PracticeChrome.U(8));
         if (ImGui.Button("View last recording", new Vector2(recordingWidth, square)))
         {
             var recordedMidi = MidiRecording.GetRecordedMidi();
@@ -1974,26 +2039,27 @@ public class ScreenCanvas
                 WindowsManager.SetWindow(Enums.Windows.MidiPlayback);
             }
         }
-
-        var fullScreenIcon = Program._window.WindowState == WindowState.BorderlessFullScreen ? FontAwesome6.Minimize : FontAwesome6.Expand;
+        ImGui.PopStyleVar();
 
         // FULLSCREEN BUTTON
-        ImGui.PushFont(FontController.Font16_Icon16);
-        ImGui.SetCursorScreenPos(new(xs[1], top));
-        if (ImGui.Button(fullScreenIcon, new Vector2(square)))
+        var fullScreenIcon = Program._window.WindowState == WindowState.BorderlessFullScreen ? FontAwesome6.Minimize : FontAwesome6.Expand;
+        if (PracticeChrome.IconButton(fullScreenIcon, new Vector2(xs[1], top), square, false))
         {
             var windowsState = Program._window.WindowState == WindowState.BorderlessFullScreen ? WindowState.Normal : WindowState.BorderlessFullScreen;
             Program._window.WindowState = windowsState;
         }
-        ImGui.PopFont();
         ImGui.SetItemTooltip("Full screen");
 
-        // FALLSPEED DROPDOWN LIST
-        float rowTop = CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(110)).Y;
-        ImGui.SetCursorScreenPos(new(xs[0], rowTop + ImGui.GetStyle().FramePadding.Y));
+        // FALLSPEED DROPDOWN LIST, on the row under the bar, right-aligned
+        float rowTop = CanvasPos.Y + bar + PracticeChrome.U(12);
+        string preview = $"{FallSpeed}";
+        float comboWidth = ImGui.CalcTextSize(preview).X + ImGui.GetFrameHeight() + ImGui.GetStyle().FramePadding.X * 2;
+        float labelWidth = ImGui.CalcTextSize("fall speed").X;
+        float comboX = right - comboWidth;
+        ImGui.SetCursorScreenPos(new(comboX - PracticeChrome.U(10) - labelWidth, rowTop + (square - ImGui.GetTextLineHeight()) / 2));
         ImGui.TextDisabled("fall speed");
-        ImGui.SetCursorScreenPos(new(xs[0] + ImGui.CalcTextSize("fall speed").X + ImGuiUtils.Scaled(10), rowTop));
-        if (ImGui.BeginCombo("##Fall speed", $"{FallSpeed}",
+        ImGui.SetCursorScreenPos(new(comboX, rowTop + (square - ImGui.GetFrameHeight()) / 2));
+        if (ImGui.BeginCombo("##Fall speed", preview,
             ImGuiComboFlags.WidthFitPreview | ImGuiComboFlags.HeightLarge))
         {
             foreach (var speed in Enum.GetValues(typeof(FallSpeeds)))
@@ -2007,19 +2073,33 @@ public class ScreenCanvas
         }
     }
 
-    /// <summary>An empty, silent canvas says nothing about why, so it says what to do instead.</summary>
+    /// <summary>An empty, silent canvas says nothing about why, so it says what to do, with the way there.</summary>
     private static void DrawFreePlayHint()
     {
         if (IOHandle.NoteRects.Count > 0)
             return;
 
-        string hint = DevicesManager.IDevice == null
-            ? "No MIDI input chosen. Pick a keyboard in Settings, then play any key."
-            : "Play any key. Notes rise from the keyboard.";
+        bool hasInput = DevicesManager.IDevice != null;
+        string hint = PlayScreenText.FreePlayHint(hasInput);
 
-        using AutoFont small = new(FontController.Font16_Icon12);
+        using AutoFont font = new(FontController.GetFontOfSize(17));
         var size = ImGui.CalcTextSize(hint);
-        var at = new Vector2((ImGui.GetIO().DisplaySize.X - size.X) / 2, CanvasPos.Y + (PianoRenderer.P.Y - CanvasPos.Y) / 2);
-        ImGui.GetWindowDrawList().AddText(at, ImGui.GetColorU32(Palette.Tertiary), hint);
+        float middle = CanvasPos.Y + (PianoRenderer.P.Y - CanvasPos.Y) / 2;
+        var at = new Vector2(CanvasPos.X + (CanvasSize.X - size.X) / 2, middle - size.Y);
+        ImGui.GetWindowDrawList().AddText(at, ImGui.GetColorU32(ImGuiTheme.HtmlToVec4("#C9CDD2")), hint);
+
+        if (hasInput)
+            return;
+
+        using AutoFont buttonFont = new(FontController.Font16_Icon12);
+        string label = $"{FontAwesome6.Keyboard}  Open Devices";
+        var buttonSize = new Vector2(ImGui.CalcTextSize(label).X + PracticeChrome.U(28), PracticeChrome.U(36));
+        ImGui.SetCursorScreenPos(new Vector2(CanvasPos.X + (CanvasSize.X - buttonSize.X) / 2, middle + PracticeChrome.U(12)));
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, PracticeChrome.U(8));
+        if (ImGui.Button(label, buttonSize))
+        {
+            WindowsManager.SetWindow(Enums.Windows.Settings);
+        }
+        ImGui.PopStyleVar();
     }
 }
