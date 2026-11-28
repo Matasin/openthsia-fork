@@ -96,6 +96,8 @@ public class BrowseScreensTests
     [Theory]
     [InlineData(11, 20, "9 min to go")]
     [InlineData(19.2, 20, "1 min to go")]
+    [InlineData(10.5, 20, "10 min to go")]
+    [InlineData(10.7, 20, "10 min to go")]
     [InlineData(20, 20, "Goal met.")]
     public void The_goal_line_gives_a_number_to_act_on(double minutes, int goal, string expected)
     {
@@ -261,5 +263,44 @@ public class BrowseScreensTests
         Assert.Equal("/c.mid", LibraryPick.Default("", files, path => played.TryGetValue(path, out var when) ? when : null));
         Assert.Equal("/a.mid", LibraryPick.Default("/gone.mid", files, _ => null));
         Assert.Equal("", LibraryPick.Default("", [], _ => null));
+    }
+
+    [Theory]
+    [InlineData(10.5, 20)]
+    [InlineData(10.7, 20)]
+    [InlineData(0.4, 20)]
+    [InlineData(19.9, 20)]
+    public void The_shown_minutes_and_the_minutes_to_go_add_up_to_the_goal(double minutes, int goal)
+    {
+        int shown = ScreenText.MinutesShown(minutes);
+        string line = ScreenText.GoalLine(minutes, goal);
+
+        Assert.Equal($"{goal - shown} min to go", line);
+    }
+
+    [Theory]
+    [InlineData(1920, 1100, 56, 410)]
+    [InlineData(1100, 1100, 56, 56)]
+    [InlineData(800, 1100, 56, 56)]
+    public void A_narrow_column_is_centred_in_the_window(float window, float column, float margin, float expected)
+    {
+        Assert.Equal(expected, RowLayout.CentredLeft(window, column, margin));
+    }
+
+    [Fact]
+    public void Folders_with_the_same_name_keep_their_path()
+    {
+        string[] folders = ["/Users/me/Downloads", "/Users/me/midi", "/Volumes/usb/midi"];
+
+        var labels = ScreenText.FolderLabels(folders, "/Users/me");
+
+        Assert.Equal(["Downloads", "~/midi", "/Volumes/usb/midi"], labels);
+    }
+
+    [Theory]
+    [InlineData("Sadness and Sorrow (Easy)", "Bars you keep losing in Sadness and Sorrow (Easy). Drilling loops them with a count-in.")]
+    public void The_weak_spots_header_explains_itself_in_one_sentence(string piece, string expected)
+    {
+        Assert.Equal(expected, ScreenText.WeakSpotsIntro(piece));
     }
 }

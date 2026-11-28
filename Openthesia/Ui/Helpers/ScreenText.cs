@@ -18,9 +18,33 @@ public static class ScreenText
 
     public static string DayShort(DateTime date) => _dayShort[(int)date.DayOfWeek];
 
+    /// <summary>
+    /// Minutes as the big figure shows them: whole minutes played, rounded down, so the figure and
+    /// the minutes to go always add up to the goal.
+    /// </summary>
+    public static int MinutesShown(double minutes) => (int)Math.Floor(Math.Max(0, minutes));
+
     public static string GoalLine(double minutes, int goal) => minutes >= goal
         ? "Goal met."
-        : $"{Math.Max(1, (int)Math.Ceiling(goal - minutes))} min to go";
+        : $"{Math.Max(1, goal - MinutesShown(minutes))} min to go";
+
+    public static string WeakSpotsIntro(string piece) =>
+        $"Bars you keep losing in {piece}. Drilling loops them with a count-in.";
+
+    /// <summary>
+    /// Folder names for the library's folder list: the folder's own name, or its home-relative path
+    /// when another folder has the same name.
+    /// </summary>
+    public static IReadOnlyList<string> FolderLabels(IReadOnlyList<string> folders, string home)
+    {
+        var names = folders.Select(FolderName).ToList();
+
+        return folders.Select((folder, index) =>
+            names.Count(name => string.Equals(name, names[index], StringComparison.OrdinalIgnoreCase)) == 1
+                ? names[index]
+                : home.Length > 0 && folder.StartsWith(home, StringComparison.Ordinal) ? "~" + folder[home.Length..] : folder)
+            .ToList();
+    }
 
     public static string StreakLine(int streakDays, int goal) => streakDays switch
     {
@@ -192,6 +216,9 @@ public static class RowLayout
     /// Whether the right-hand groups need a row of their own: they do when the chips on the left,
     /// a gap, and both groups do not fit in the width.
     /// </summary>
+    public static float CentredLeft(float window, float column, float minMargin) =>
+        MathF.Max(minMargin, (window - column) / 2);
+
     public static bool ShouldStack(float available, float gap, float leftWidth, params float[] rightWidths) =>
         leftWidth + rightWidths.Sum() + gap * rightWidths.Length > available;
 }
