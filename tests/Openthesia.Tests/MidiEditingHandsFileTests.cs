@@ -83,6 +83,19 @@ public sealed class MidiEditingHandsFileTests : IDisposable
         Assert.Equal([true, true, true, true], LeftRightData.S_IsRightNote);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("not xml at all <<<")]
+    public void Treats_an_unreadable_legacy_hands_file_as_absent(string content)
+    {
+        Open("/music/song.mid", 3);
+        File.WriteAllText(Path.Combine(_folder, "song.xml"), content);
+
+        Assert.False(MidiEditing.HasSavedData());
+        MidiEditing.ReadData();
+        Assert.Equal([true, true, true], LeftRightData.S_IsRightNote);
+    }
+
     private static void Open(string path, int noteCount)
     {
         MidiFileData.ReleaseMidiFile();

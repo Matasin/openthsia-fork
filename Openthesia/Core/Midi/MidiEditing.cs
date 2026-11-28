@@ -138,7 +138,18 @@ public static class MidiEditing
             return null;
         }
 
-        var legacy = Deserialize(legacyPath);
+        LeftRightData? legacy;
+        try
+        {
+            legacy = Deserialize(legacyPath);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            // An empty or broken old file must not stop the piece from opening; the new file replaces it.
+            Console.Error.WriteLine($"Ignoring unreadable legacy hands file '{legacyPath}': {ex.Message}");
+            return null;
+        }
+
         return legacy?.IsRightNote.Count == MidiFileData.Notes.Count ? legacy : null;
     }
 
