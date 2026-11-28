@@ -32,7 +32,7 @@ public class ScreenCanvas
     /// <summary>The falling-note area, which the read-outs float inside without covering a note.</summary>
     public static Vector2 CanvasSize { get; private set; }
 
-    private static bool _practicePanelOpen = true;
+    private static bool _practicePanelOpen;
 
     private const float MinPlaybackSpeed = 0.25f;
     private const float MaxPlaybackSpeed = 2f;
@@ -43,6 +43,7 @@ public class ScreenCanvas
     private static bool _isRectMode;
     private static bool _isRightRect;
     private static bool _isHoveringTextBtn;
+    private static int _hoveredNoteIndex = -1;
     private static bool _isProgressBarHovered;
     private static float _panVelocity;
     private static bool _isProgressBarActive;
@@ -69,7 +70,7 @@ public class ScreenCanvas
     /// Which octave a column of the canvas belongs to. The keyboard says it at the bottom; a note
     /// falling from the top has half a screen to travel before it gets there.
     /// </summary>
-    private static void DrawOctaveLabels()
+    private static void DrawOctaveLabels(Vector2 origin)
     {
         using AutoFont mono = new(FontController.LabelSmall);
 
@@ -79,8 +80,8 @@ public class ScreenCanvas
 
         for (int key = 1; key < 52; key += 7)
         {
-            drawList.AddText(new Vector2(CanvasPos.X + key * PianoRenderer.Width + ImGuiUtils.Scaled(4),
-                CanvasPos.Y + ImGuiUtils.Scaled(10)), color, $"C{octave}");
+            drawList.AddText(new Vector2(origin.X + key * PianoRenderer.Width + ImGuiUtils.Scaled(4),
+                origin.Y + ImGuiUtils.Scaled(10)), color, $"C{octave}");
             octave++;
         }
     }
@@ -95,6 +96,8 @@ public class ScreenCanvas
         return a + (b - a) * t;
     }
     
+    private static readonly Vector4 EditedFingerCol = new(1f, 0.82f, 0.4f, 1f);
+
     /// <summary>Everything outside the part being practised: heard, shown faintly, never waited for.</summary>
     private static readonly Vector4 _backingNoteCol = new(0.42f, 0.47f, 0.56f, 0.55f);
 
@@ -399,6 +402,7 @@ public class ScreenCanvas
             MidiPlayer.Timer += ImGui.GetIO().DeltaTime * 100f * (float)MidiPlayer.Speed * FallSpeedVal;
         }
 
+        _hoveredNoteIndex = -1;
         int index = 0;
         var notes = MidiFileData.Notes;
         foreach (Note note in notes)
@@ -455,17 +459,7 @@ public class ScreenCanvas
 
                     if (isWaitingOnThis)
                     {
-                        if (note.NoteName.ToString().EndsWith("Sharp"))
-                        {
-                            var v3 = new Vector3(col.X, col.Y, col.Z);
-                            ImGui.GetForegroundDrawList().AddCircleFilled(new(PianoRenderer.P.X + PianoRenderer.BlackNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width * 3 / 4 + 10,
-                                py2 + PianoRenderer.Height / 1.7f), 7, ImGui.GetColorU32(new Vector4(v3, 1)));
-                        }
-                        else
-                        {
-                            ImGui.GetForegroundDrawList().AddCircleFilled(new(PianoRenderer.P.X + PianoRenderer.WhiteNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width / 2,
-                                py2 + PianoRenderer.Height / 1.2f), 7, ImGui.GetColorU32(col));
-                        }
+                        DrawAwaitedKey(index, note, col, py1);
                     }
                 }
 
@@ -535,6 +529,7 @@ public class ScreenCanvas
                                     $"\nNumber: {note.NoteNumber}\nRight Hand: {LeftRightData.S_IsRightNote[index]}");
                             }
 
+                            _hoveredNoteIndex = index;
                             HandleFingerInput(index);
 
                             if (ImGui.IsMouseDown(ImGuiMouseButton.Left) && !_isRectMode)
@@ -562,6 +557,7 @@ public class ScreenCanvas
                                     $"\nNumber: {note.NoteNumber}\nRight Hand: {LeftRightData.S_IsRightNote[index]}");
                             }
 
+                            _hoveredNoteIndex = index;
                             HandleFingerInput(index);
 
                             if (ImGui.IsMouseDown(ImGuiMouseButton.Left) && !_isRectMode)
@@ -601,14 +597,6 @@ public class ScreenCanvas
             py1 = drawBounds.Top;
             py2 = drawBounds.Bottom;
 
-            bool showFingerNumber = ShowFingerings && MidiEditing.GetFinger(index) > 0;
-            float annotationOffset = ImGui.GetTextLineHeight() * 0.6f;
-            bool hasRoomForBothAnnotations = showFingerNumber && ShowTextNotes &&
-                py2 - py1 >= annotationOffset * 3;
-            bool showNoteText = ShowTextNotes && (!showFingerNumber || hasRoomForBothAnnotations);
-            float fingerCenterY = (py1 + py2) / 2 + (hasRoomForBothAnnotations ? annotationOffset : 0);
-            float noteTextOffset = hasRoomForBothAnnotations ? annotationOffset : 0;
-
             if (note.NoteName.ToString().EndsWith("Sharp"))
             {
                 if (CoreSettings.NeonFx)
@@ -645,28 +633,13 @@ public class ScreenCanvas
                       new(PianoRenderer.P.X + PianoRenderer.BlackNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width * 5 / 4, py2),
                       GetSharpColor(index), CoreSettings.NoteRoundness, ImDrawFlags.RoundCornersAll);
 
-                if (showFingerNumber)
+                float blackLeft = PianoRenderer.P.X + PianoRenderer.BlackNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width * 3 / 4;
+                if (index == _hoveredNoteIndex)
                 {
-                    DrawFingerLabel(drawList, index,
-                        PianoRenderer.P.X + PianoRenderer.BlackNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width,
-                        fingerCenterY);
+                    drawList.AddRect(new Vector2(blackLeft - 1, py1 - 1), new Vector2(blackLeft + PianoRenderer.Width / 2 + 1, py2 + 1),
+                        ImGui.GetColorU32(Vector4.One), CoreSettings.NoteRoundness, ImDrawFlags.None, 2f * FontController.DSF);
                 }
-
-                if (showNoteText)
-                {
-                    ImGui.PushFont(FontController.Font16_Icon12);
-                    string noteInfo = Drawings.GetNoteTextAs(TextType, note);
-                    
-                    if (TextType == TextTypes.NoteName)
-                        noteInfo = noteInfo.Replace("Sharp", "#");
-                    var textSize = ImGui.CalcTextSize(noteInfo) / 2;
-                    var pos = new Vector2(PianoRenderer.P.X + PianoRenderer.BlackNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width - textSize.X + 1,
-                        py2 - length * 100 / 2 - textSize.Y - noteTextOffset);
-
-                    drawList.AddText(pos + new Vector2(1), ImGui.GetColorU32(new Vector4(0, 0, 0, 1)), noteInfo);
-                    drawList.AddText(pos, ImGui.GetColorU32(Vector4.One), noteInfo);
-                    ImGui.PopFont();
-                }
+                DrawNoteAnnotations(drawList, index, note, blackLeft, blackLeft + PianoRenderer.Width / 2, py1, py2, true, isRising);
             }
             else
             {
@@ -704,23 +677,13 @@ public class ScreenCanvas
                     new(PianoRenderer.P.X + PianoRenderer.WhiteNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width, py2),
                     ImGui.GetColorU32(col), CoreSettings.NoteRoundness, ImDrawFlags.RoundCornersAll);
 
-                if (showFingerNumber)
+                float whiteLeft = PianoRenderer.P.X + PianoRenderer.WhiteNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width;
+                if (index == _hoveredNoteIndex)
                 {
-                    DrawFingerLabel(drawList, index,
-                        PianoRenderer.P.X + PianoRenderer.WhiteNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width / 2,
-                        fingerCenterY);
+                    drawList.AddRect(new Vector2(whiteLeft - 1, py1 - 1), new Vector2(whiteLeft + PianoRenderer.Width + 1, py2 + 1),
+                        ImGui.GetColorU32(Vector4.One), CoreSettings.NoteRoundness, ImDrawFlags.None, 2f * FontController.DSF);
                 }
-
-                if (showNoteText)
-                {
-                    ImGui.PushFont(FontController.Font16_Icon12);
-                    string noteInfo = Drawings.GetNoteTextAs(TextType, note);
-                    var pos = new Vector2(PianoRenderer.P.X + PianoRenderer.WhiteNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width / 2 - ImGui.CalcTextSize(noteInfo).X / 2,
-                        py2 - length * 100 / 2 - ImGui.CalcTextSize(noteInfo).Y / 2 - noteTextOffset);
-                    drawList.AddText(pos + new Vector2(1), ImGui.GetColorU32(new Vector4(0, 0, 0, 1)), noteInfo);
-                    drawList.AddText(pos, ImGui.GetColorU32(Vector4.One), noteInfo);
-                    ImGui.PopFont();
-                }
+                DrawNoteAnnotations(drawList, index, note, whiteLeft, whiteLeft + PianoRenderer.Width, py1, py2, false, isRising);
             }
             index++;
         }
@@ -903,11 +866,18 @@ public class ScreenCanvas
 
             GetPlaybackInputs();
             DrawCountIn();
-            DrawOctaveLabels();
 
-            PracticeChrome.DrawSectionBadge(CanvasPos);
-            PracticeChrome.DrawRunStats(CanvasPos, CanvasSize);
-            DrawShortcutHints();
+            float arrangeBar = PracticeChrome.ArrangeBarHeight;
+            var bandOrigin = CanvasPos + new Vector2(0, arrangeBar);
+            PracticeChrome.DrawArrangeBar(CanvasPos, CanvasSize.X);
+            DrawOctaveLabels(bandOrigin);
+
+            PracticeChrome.DrawSectionBadge(bandOrigin);
+            if (PlayScreenText.ShowsRunStats(PracticeChrome.CurrentMode))
+            {
+                PracticeChrome.DrawRunStats(CanvasPos, CanvasSize);
+            }
+            DrawShortcutHints(bandOrigin);
         }
     }
 
@@ -1055,30 +1025,37 @@ public class ScreenCanvas
     /// The shortcuts are worth more than the screen space they take until they are learned, so the
     /// line stays until it is dismissed and never comes back on its own.
     /// </summary>
-    private static void DrawShortcutHints()
+    private static void DrawShortcutHints(Vector2 bandOrigin)
     {
         if (!CoreSettings.ShowShortcutHints)
             return;
 
-        const string hints = "space  play    left right  seek    up down  speed    T  note names    G  glow    backspace  stop    esc  back";
+        /* On a plate, keys as keycaps: drawn straight on the canvas, notes ran through the words and
+           "left right seek up down speed" read as one phrase. */
+        var drawList = ImGui.GetWindowDrawList();
+        float padding = ImGuiUtils.Scaled(8);
+        float height = ImGuiUtils.Scaled(32);
+        var close = ImGuiUtils.FixedSize(new Vector2(20));
+        float hintsWidth = PracticeChrome.DrawKeycaps(drawList, Vector2.Zero, PlayScreenText.ShortcutHints, isMeasureOnly: true);
+        float width = hintsWidth + padding * 3 + close.X;
+        var min = new Vector2((ImGui.GetIO().DisplaySize.X - width) / 2, bandOrigin.Y + ImGuiUtils.Scaled(32));
 
+        drawList.AddRectFilled(min, min + new Vector2(width, height),
+            ImGui.GetColorU32(Palette.Canvas with { W = 0.85f }), ImGuiUtils.Scaled(8));
+        PracticeChrome.DrawKeycaps(drawList, new Vector2(min.X + padding, min.Y + height / 2), PlayScreenText.ShortcutHints);
+
+        ImGui.SetCursorScreenPos(new Vector2(min.X + width - padding - close.X, min.Y + (height - close.Y) / 2));
         using (AutoFont small = new(FontController.Font16_Icon12))
         {
-            var size = ImGui.CalcTextSize(hints);
-            var position = new Vector2((ImGui.GetIO().DisplaySize.X - size.X) / 2,
-                CanvasPos.Y + ImGuiUtils.Scaled(18));
-
-            ImGui.SetCursorScreenPos(position);
-            ImGui.TextDisabled(hints);
-
-            ImGui.SameLine();
-            ImGui.SetCursorScreenPos(position + new Vector2(size.X + ImGuiUtils.FixedSize(new Vector2(12)).X, 0));
-            if (ImGui.SmallButton($"{FontAwesome6.Xmark}##hide hints"))
+            ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, Vector2.Zero);
+            ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, ImGuiUtils.Scaled(4));
+            if (ImGui.Button($"{FontAwesome6.Xmark}##hide hints", close))
             {
                 CoreSettings.SetShowShortcutHints(false);
             }
-            ImGui.SetItemTooltip("Hide these. Settings can bring them back.");
+            ImGui.PopStyleVar(2);
         }
+        ImGui.SetItemTooltip("Hide these. Settings can bring them back.");
     }
 
     private static void DrawProgressBar()
@@ -1120,7 +1097,6 @@ public class ScreenCanvas
 
         DrawLoopSpan(pBarHeight, duration);
         DrawSectionRibbon(pBarHeight + ImGuiUtils.Scaled(3), duration);
-        DrawShortcutHints();
 
         ImGuiTheme.Style.Colors[(int)ImGuiCol.FrameBg] = oldFrameBg;
         ImGuiTheme.Style.Colors[(int)ImGuiCol.FrameBgHovered] = oldFrameBgHovered;
@@ -1345,11 +1321,11 @@ public class ScreenCanvas
 
         ImGui.TextDisabled("tempo");
         ImGui.SetNextItemWidth(-1);
-        if (ImGui.BeginCombo("##Playback speed", $"{MidiPlayer.Speed}x", ImGuiComboFlags.HeightLarge))
+        if (ImGui.BeginCombo("##Playback speed", PlayScreenText.Tempo(MidiPlayer.Speed), ImGuiComboFlags.HeightLarge))
         {
             for (float i = 0.25f; i <= 4; i += 0.25f)
             {
-                if (ImGui.Selectable($"{i}x"))
+                if (ImGui.Selectable(PlayScreenText.Tempo(i)))
                 {
                     MidiPlayer.Speed = i;
                 }
@@ -1407,11 +1383,11 @@ public class ScreenCanvas
     /// </summary>
     private static void DrawLearningTempoSlider()
     {
-        ImGui.TextDisabled("tempo");
+        PanelRow("tempo", PlayScreenText.Tempo(MidiPlayer.Speed));
         float speed = (float)MidiPlayer.Speed;
         ImGui.SetNextItemWidth(-1);
-        if (ImGui.SliderFloat("##Learning tempo", ref speed, MinPlaybackSpeed, MaxPlaybackSpeed, "%.2fx",
-                ImGuiSliderFlags.AlwaysClamp))
+        if (ImGui.SliderFloat("##Learning tempo", ref speed, MinPlaybackSpeed, MaxPlaybackSpeed, "",
+                ImGuiSliderFlags.AlwaysClamp | ImGuiSliderFlags.NoInput))
         {
             MidiPlayer.Speed = MathF.Round(speed / PlaybackSpeedStep) * PlaybackSpeedStep;
         }
@@ -1423,24 +1399,172 @@ public class ScreenCanvas
     /// <summary>How much of a note has to be held before practice mode moves on.</summary>
     private static void DrawHoldStrictness()
     {
-        ImGui.TextDisabled("hold");
+        PanelRow("hold length", PlayScreenText.HoldValue(CoreSettings.HoldStrictness));
         ImGui.SetNextItemWidth(-1);
-        ImGui.SliderInt("##Hold notes", ref CoreSettings.HoldStrictness, 0, 100, "hold %d%%",
-            ImGuiSliderFlags.AlwaysClamp);
+        ImGui.SliderInt("##Hold notes", ref CoreSettings.HoldStrictness, 0, 100, "",
+            ImGuiSliderFlags.AlwaysClamp | ImGuiSliderFlags.NoInput);
         Drawings.Tooltip("How much of a note's written length has to be held before the piece moves on. " +
             "0% lets a tap through, 100% holds you to the whole note.");
     }
 
-    /// <summary>How the run is going: notes struck when asked, against notes struck when not.</summary>
-    private static void DrawFingerLabel(ImDrawListPtr drawList, int index, float centerX, float centerY)
+    /// <summary>
+    /// A label with its value at the right end of the same row. The value is never drawn inside the
+    /// slider, where the grab sat on it and turned "1.00x" into "100x".
+    /// </summary>
+    private static void PanelRow(string label, string value, Vector4? valueColor = null)
     {
-        string finger = MidiEditing.GetFinger(index).ToString();
-        ImGui.PushFont(FontController.Font16_Icon12);
-        var size = ImGui.CalcTextSize(finger);
-        var pos = new Vector2(centerX - size.X / 2, centerY - size.Y / 2);
-        drawList.AddText(pos + new Vector2(1), ImGui.GetColorU32(new Vector4(0, 0, 0, 1)), finger);
-        drawList.AddText(pos, ImGui.GetColorU32(Vector4.One), finger);
-        ImGui.PopFont();
+        ImGui.TextDisabled(label);
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(ImGui.GetWindowContentRegionMax().X - ImGui.CalcTextSize(value).X);
+        ImGui.PushStyleColor(ImGuiCol.Text, valueColor ?? Palette.Text);
+        ImGui.TextUnformatted(value);
+        ImGui.PopStyleColor();
+    }
+
+    /// <summary>
+    /// While the piece waits, the key it waits for is lit in the hand colour with its finger on the
+    /// face, so the player looks at the keyboard and sees the answer, not a 10 px dot to trace up.
+    /// The block on the line gets a pulsing outline for the same reason.
+    /// </summary>
+    private static void DrawAwaitedKey(int index, Note note, Vector4 handColor, float blockTop)
+    {
+        var drawList = ImGui.GetForegroundDrawList();
+        bool isBlackKey = note.NoteName.ToString().EndsWith("Sharp");
+        float keyTop = PianoRenderer.P.Y;
+        float left;
+        float right;
+        float bottom;
+        float fillTop;
+
+        if (isBlackKey)
+        {
+            left = PianoRenderer.P.X + PianoRenderer.BlackNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width * 3 / 4;
+            right = left + PianoRenderer.Width / 2;
+            bottom = keyTop + PianoRenderer.Height / 1.5f;
+            fillTop = keyTop;
+        }
+        else
+        {
+            left = PianoRenderer.P.X + PianoRenderer.WhiteNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width;
+            right = left + PianoRenderer.Width;
+            bottom = keyTop + PianoRenderer.Height;
+            // Only the part below the black keys, so the neighbours are not tinted with it.
+            fillTop = keyTop + PianoRenderer.Height / 1.5f;
+        }
+
+        var fill = handColor with { W = 0.55f };
+        drawList.AddRectFilled(new Vector2(left + 1, fillTop), new Vector2(right - 1, bottom - 1),
+            ImGui.GetColorU32(fill), ImGuiUtils.Scaled(4));
+
+        float pulse = 1f + 2f * (0.5f + 0.5f * MathF.Sin((float)ImGui.GetTime() * MathF.Tau));
+        drawList.AddRect(new Vector2(left - 1, Math.Max(blockTop, CanvasPos.Y) - 1), new Vector2(right + 1, keyTop + 1),
+            ImGui.GetColorU32(handColor with { W = 1f }), ImGuiUtils.Scaled(2), ImDrawFlags.None, pulse);
+
+        int finger = ShowFingerings ? MidiEditing.GetFinger(index) : 0;
+        if (finger == 0)
+            return;
+
+        float radius = PlaybackNoteLayout.FingerBadgeRadius(isBlackKey, FontController.DSF, right - left);
+        var center = new Vector2((left + right) / 2, bottom - ImGuiUtils.Scaled(24) - radius);
+        DrawFingerBadge(drawList, center, radius, finger, isBlackKey,
+            !LeftRightData.S_IsRightNote.ElementAtOrDefault(index), false);
+    }
+
+    /// <summary>
+    /// One badge for a finger everywhere it is shown: white with a dark digit, readable on both hand
+    /// colours. Hands are never told by colour alone: the right hand's badge is round, the left's square.
+    /// A finger the user set is ringed in amber, so a correction can be seen to have stuck.
+    /// </summary>
+    private static void DrawFingerBadge(ImDrawListPtr drawList, Vector2 center, float radius, int finger,
+        bool isBlackKey, bool isLeftHand, bool isUserSet)
+    {
+        uint shadow = ImGui.GetColorU32(new Vector4(0, 0, 0, 0.35f));
+        uint paper = ImGui.GetColorU32(Vector4.One);
+        float outline = 1.5f * FontController.DSF;
+
+        if (isLeftHand)
+        {
+            var half = new Vector2(radius * 0.92f);
+            float rounding = radius * 0.4f;
+            drawList.AddRectFilled(center - half - new Vector2(outline), center + half + new Vector2(outline), shadow, rounding + outline);
+            drawList.AddRectFilled(center - half, center + half, paper, rounding);
+            if (isUserSet)
+            {
+                drawList.AddRect(center - half - new Vector2(outline), center + half + new Vector2(outline),
+                    ImGui.GetColorU32(EditedFingerCol), rounding + outline, ImDrawFlags.None, 2f * FontController.DSF);
+            }
+        }
+        else
+        {
+            drawList.AddCircleFilled(center, radius + outline, shadow, 24);
+            drawList.AddCircleFilled(center, radius, paper, 24);
+            if (isUserSet)
+            {
+                drawList.AddCircle(center, radius + outline, ImGui.GetColorU32(EditedFingerCol), 24, 2f * FontController.DSF);
+            }
+        }
+
+        // Drawn at the font's own size: a scaled glyph goes soft, which is what made the old digit hard to read.
+        var digitFont = FontController.GetFontOfSize(isBlackKey ? 13 : 17);
+        string digit = finger.ToString();
+        var at = center - digitFont.CalcTextSizeA(digitFont.FontSize, float.MaxValue, 0, digit) / 2;
+        drawList.AddText(digitFont, digitFont.FontSize, new Vector2(MathF.Round(at.X), MathF.Round(at.Y)),
+            ImGui.GetColorU32(Palette.Canvas), digit);
+    }
+
+    /// <summary>
+    /// The finger as a white badge with a dark digit, readable on either hand colour, at the edge of
+    /// the block that reaches the keys first. The note text is smaller, lighter and on the far side of
+    /// it, so "G" and "3" cannot run together into "G3".
+    /// </summary>
+    private static void DrawNoteAnnotations(ImDrawListPtr drawList, int index, Note note,
+        float left, float right, float top, float bottom, bool isBlackKey, bool isRising)
+    {
+        int finger = ShowFingerings ? MidiEditing.GetFinger(index) : 0;
+        string noteText = ShowTextNotes ? PlayScreenText.NoteText(TextType, note.NoteNumber, note.Velocity) : "";
+        if (finger == 0 && noteText.Length == 0)
+            return;
+
+        var textFont = FontController.Label;
+        float textSize = textFont.FontSize;
+        float centerX = (left + right) / 2;
+        float canvasTop = CanvasPos.Y + PracticeChrome.ArrangeBarHeight;
+        float canvasBottom = PianoRenderer.P.Y;
+        uint textColor = ImGui.GetColorU32(new Vector4(1, 1, 1, 0.78f));
+
+        if (finger == 0)
+        {
+            // Text on its own still rides the leading edge, where the badge would have been.
+            var alone = PlaybackNoteLayout.PlaceFingerBadge(top, bottom, canvasTop, canvasBottom, 0, textSize, isRising);
+            if (alone.NoteTextTop is { } y)
+            {
+                DrawCentredText(drawList, textFont, textSize, centerX, y, textColor, noteText);
+            }
+            return;
+        }
+
+        float radius = PlaybackNoteLayout.FingerBadgeRadius(isBlackKey, FontController.DSF, right - left);
+        var badge = PlaybackNoteLayout.PlaceFingerBadge(top, bottom, canvasTop, canvasBottom, radius,
+            noteText.Length == 0 ? 0 : textSize, isRising);
+        if (!badge.IsVisible)
+            return;
+        var center = new Vector2(centerX, badge.CenterY);
+
+        bool isLeftHand = !LeftRightData.S_IsRightNote.ElementAtOrDefault(index);
+        bool isUserSet = IsEditMode && index < LeftRightData.S_Fingers.Count && LeftRightData.S_Fingers[index] > 0;
+        DrawFingerBadge(drawList, center, radius, finger, isBlackKey, isLeftHand, isUserSet);
+
+        if (badge.NoteTextTop is { } textTop)
+        {
+            DrawCentredText(drawList, textFont, textSize, centerX, textTop, textColor, noteText);
+        }
+    }
+
+    private static void DrawCentredText(ImDrawListPtr drawList, ImFontPtr font, float size, float centerX, float top,
+        uint color, string text)
+    {
+        var textSize = font.CalcTextSizeA(size, float.MaxValue, 0, text);
+        drawList.AddText(font, size, new Vector2(centerX - textSize.X / 2, top), color, text);
     }
 
     /// <summary>Digits 1 to 5 set a fingering on the hovered note, 0 clears it.</summary>
@@ -1470,11 +1594,9 @@ public class ScreenCanvas
             : accuracy >= 0.8f ? new Vector4(0.95f, 0.75f, 0.2f, 1f)
             : ThemeManager.LeftHandCol;
 
-        string summary = total == 0 ? "no notes yet" : $"{accuracy * 100:0}% · {PracticeStats.WrongNotes} wrong";
-        ImGui.TextDisabled("accuracy");
-        ImGui.SameLine();
-        ImGui.SetCursorPosX(ImGui.GetWindowContentRegionMax().X - ImGui.CalcTextSize(summary).X);
-        ImGui.TextColored(total == 0 ? Palette.Tertiary : Palette.Text, summary);
+        // TextColored reads its text as a format string, which ate "% " and printed "0· 337 wrong".
+        PanelRow("accuracy", PlayScreenText.Accuracy(PracticeStats.CorrectNotes, PracticeStats.WrongNotes),
+            total == 0 ? Palette.Tertiary : Palette.Text);
 
         ImGui.PushStyleColor(ImGuiCol.PlotHistogram, barColor);
         ImGui.ProgressBar(total == 0 ? 0f : accuracy, new Vector2(-1, ImGuiUtils.FixedSize(new Vector2(8)).Y), string.Empty);
@@ -1501,16 +1623,14 @@ public class ScreenCanvas
         ImGui.TextDisabled("tracks");
         ImGui.SetNextItemWidth(-1);
 
-        int total = MidiChannels.Channels.Count;
-        int audible = total - MidiChannels.MutedCount;
-
         /* A file written on one channel still gets the row, naming the instrument it holds. Hiding it
-           reads as a setting that went missing, and leaves no way to see what the file actually is. */
-        string label = total == 1
-            ? $"{FontAwesome6.Sliders} {MidiChannels.Channels[0].Name}"
-            : MidiChannels.MutedCount == 0
-                ? $"{FontAwesome6.Sliders} All tracks"
-                : $"{FontAwesome6.Sliders} {audible}/{total} tracks";
+           reads as a setting that went missing, and leaves no way to see what the file actually is.
+           Counted from the file's own channels: the muted set can hold channels the file lacks, which
+           printed "-1/2 tracks". */
+        var tracks = MidiChannels.Channels
+            .Select(channel => (channel.Name, !MidiChannels.IsMuted(channel.Channel)))
+            .ToList();
+        string label = $"{FontAwesome6.Sliders} {PlayScreenText.Tracks(tracks)}";
 
         if (!ImGui.BeginCombo("##Channels", label, ImGuiComboFlags.HeightLarge))
             return;
@@ -1611,7 +1731,7 @@ public class ScreenCanvas
         ImGui.PushFont(FontController.Font16_Icon16);
         ImGui.BeginDisabled(ScreenRecorder.Status == RecorderStatus.Recording);
         ImGui.SetCursorScreenPos(new(ImGuiUtils.FixedSize(new Vector2(25)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
-        if (ImGui.Button(FontAwesome6.ArrowLeftLong, ImGuiUtils.FixedSize(new Vector2(100, 50))) || ImGui.IsKeyPressed(ImGuiKey.Escape, false))
+        if (ImGui.Button($"{FontAwesome6.ArrowLeftLong}  Back", ImGuiUtils.FixedSize(new Vector2(100, 50))) || ImGui.IsKeyPressed(ImGuiKey.Escape, false))
         {
             MidiPlayer.PausePlayback();
             MidiPlayer.Playback?.MoveToStart();
@@ -1629,24 +1749,30 @@ public class ScreenCanvas
 
         var neonIcon = CoreSettings.NeonFx ? FontAwesome6.Lightbulb : FontAwesome6.PowerOff;
 
-        // GLOW BUTTON
-        ImGui.PushFont(FontController.Font16_Icon16);
+        // GLOW BUTTON, then the two hand colours, each with its name beside it.
         ImGui.SetCursorScreenPos(new(ImGuiUtils.FixedSize(new Vector2(25)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(110)).Y));
-        if (ImGui.Button(neonIcon, ImGuiUtils.FixedSize(new Vector2(35))))
+        ImGui.PushFont(FontController.Font16_Icon12);
+        if (ImGui.Button($"{neonIcon}  Glow", new Vector2(0, ImGuiUtils.FixedSize(new Vector2(35)).Y)))
         {
             CoreSettings.SetNeonFx(!CoreSettings.NeonFx);
         }
-        ImGui.PopFont();
+        ImGui.SetItemTooltip(CoreSettings.NeonFx ? "Turn the note glow off" : "Turn the note glow on");
+
+        float swatchY = CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(110)).Y +
+            (ImGuiUtils.FixedSize(new Vector2(35)).Y - ImGui.GetFrameHeight()) / 2;
 
         // LEFT HAND COLOR PICKER
-        ImGui.SetCursorScreenPos(new(ImGuiUtils.FixedSize(new Vector2(70)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(110)).Y));
-        ImGui.ColorEdit4("Left Hand Color", ref ThemeManager.LeftHandCol, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoLabel
+        ImGui.SameLine(0, ImGuiUtils.Scaled(16));
+        ImGui.SetCursorScreenPos(new(ImGui.GetCursorScreenPos().X, swatchY));
+        ImGui.ColorEdit4("Left hand##colour", ref ThemeManager.LeftHandCol, ImGuiColorEditFlags.NoInputs
             | ImGuiColorEditFlags.NoDragDrop | ImGuiColorEditFlags.NoOptions | ImGuiColorEditFlags.NoAlpha);
 
         // RIGHT HAND COLOR PICKER
-        ImGui.SetCursorScreenPos(new(ImGuiUtils.FixedSize(new Vector2(115)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(110)).Y));
-        ImGui.ColorEdit4("Right Hand Color", ref ThemeManager.RightHandCol, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoLabel
+        ImGui.SameLine(0, ImGuiUtils.Scaled(16));
+        ImGui.SetCursorScreenPos(new(ImGui.GetCursorScreenPos().X, swatchY));
+        ImGui.ColorEdit4("Right hand##colour", ref ThemeManager.RightHandCol, ImGuiColorEditFlags.NoInputs
             | ImGuiColorEditFlags.NoDragDrop | ImGuiColorEditFlags.NoOptions | ImGuiColorEditFlags.NoAlpha);
+        ImGui.PopFont();
 
         if (!playMode)
         {
@@ -1657,7 +1783,7 @@ public class ScreenCanvas
         {
             // SOUNDFONTS DROPDOWN LIST
             ImGui.SetCursorScreenPos(new(ImGuiUtils.FixedSize(new Vector2(140)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
-            if (ImGui.BeginCombo("##SoundFont", SoundFontPlayer.ActiveSoundFont, ImGuiComboFlags.HeightLargest | ImGuiComboFlags.WidthFitPreview))
+            if (ImGui.BeginCombo("##SoundFont", $"{FontAwesome6.Music}  {SoundFontPlayer.ActiveSoundFont}", ImGuiComboFlags.HeightLargest | ImGuiComboFlags.WidthFitPreview))
             {
                 foreach (var folderPath in SoundFontsPathsManager.SoundFontsPaths)
                 {
@@ -1672,6 +1798,7 @@ public class ScreenCanvas
                 }
                 ImGui.EndCombo();
             }
+            ImGui.SetItemTooltip("Sound");
         }
 #if OT_WINDOWS
         else if (CoreSettings.SoundEngine == SoundEngine.Plugins)
@@ -1756,19 +1883,23 @@ public class ScreenCanvas
                 new SevenBitNumber((byte)(IOHandle.SustainPedalActive ? 0 : 100)))));
             DevicesManager.ODevice?.SendEvent(new ControlChangeEvent(new SevenBitNumber(64), new SevenBitNumber((byte)(IOHandle.SustainPedalActive ? 0 : 100))));
         }
+        ImGui.SetItemTooltip(IOHandle.SustainPedalActive ? "Sustain pedal is down. Click to lift it." : "Sustain pedal. Click to hold it down.");
     }
 
     private static void DrawPlayModeControls()
     {
-        ImGui.SetNextWindowPos(new Vector2(ImGui.GetIO().DisplaySize.X / 2 - ImGuiUtils.FixedSize(new Vector2(110)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
-        if (ImGui.BeginChild("Player controls", ImGuiUtils.FixedSize(new Vector2(220, 50)), ImGuiChildFlags.None, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+        // Each control says what it does: three bare icons left recording to trial and error.
+        float buttonWidth = ImGuiUtils.FixedSize(new Vector2(110)).X;
+        float rowWidth = buttonWidth * 3 + ImGui.GetStyle().ItemSpacing.X * 2;
+        ImGui.SetNextWindowPos(new Vector2(ImGui.GetIO().DisplaySize.X / 2 - rowWidth / 2, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
+        if (ImGui.BeginChild("Player controls", new Vector2(rowWidth, ImGuiUtils.FixedSize(new Vector2(50)).Y), ImGuiChildFlags.None, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
             var recordColor = MidiRecording.IsRecording() ? new Vector4(1, 0, 0, 1) : Vector4.One;
 
             // RECORD BUTTON
             ImGui.PushFont(FontController.Font16_Icon16);
             ImGuiTheme.Style.Colors[(int)ImGuiCol.Text] = recordColor;
-            if (ImGui.Button($"{FontAwesome6.CircleDot}", new(ImGuiUtils.FixedSize(new Vector2(50)).X, ImGui.GetWindowSize().Y)))
+            if (ImGui.Button($"{FontAwesome6.CircleDot}  {(MidiRecording.IsRecording() ? "Recording" : "Record")}", new(buttonWidth, ImGui.GetWindowSize().Y)))
             {
                 MidiRecording.StartRecording();
             }
@@ -1776,17 +1907,18 @@ public class ScreenCanvas
             ImGui.SameLine();
             // STOP BUTTON
             ImGuiTheme.Style.Colors[(int)ImGuiCol.Text] = new(0.70f, 0.22f, 0.22f, 1);
-            if (ImGui.Button($"{FontAwesome6.Stop}", new(ImGuiUtils.FixedSize(new Vector2(50)).X, ImGui.GetWindowSize().Y)))
+            if (ImGui.Button($"{FontAwesome6.Stop}  Stop", new(buttonWidth, ImGui.GetWindowSize().Y)))
             {
                 MidiRecording.StopRecording();
             }
             ImGuiTheme.Style.Colors[(int)ImGuiCol.Text] = Vector4.One;
             ImGui.SameLine();
             // SAVE RECORDING BUTTON
-            if (ImGui.Button($"{FontAwesome6.SdCard}", new(ImGuiUtils.FixedSize(new Vector2(50)).X, ImGui.GetWindowSize().Y)))
+            if (ImGui.Button($"{FontAwesome6.SdCard}  Save", new(buttonWidth, ImGui.GetWindowSize().Y)))
             {
                 MidiRecording.SaveRecordingToFile();
             }
+            ImGui.SetItemTooltip("Save the last recording as a MIDI file");
 #if OT_WINDOWS
             ImGui.SameLine();
             // RECORD SCREEN BUTTON
@@ -1814,51 +1946,80 @@ public class ScreenCanvas
 
     private static void DrawPlayModeRightControls()
     {
-        if (!MidiRecording.IsRecording())
+        DrawFreePlayHint();
+
+        if (MidiRecording.IsRecording())
+            return;
+
+        // Laid out from the right edge, so the fullscreen button can no longer sit on "recording".
+        float square = ImGuiUtils.FixedSize(new Vector2(50)).X;
+        float recordingWidth = ImGuiUtils.FixedSize(new Vector2(180)).X;
+        float right = ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(20)).X;
+        var xs = PlaybackNoteLayout.RightAlignedRow(right, ImGuiUtils.Scaled(8), recordingWidth, square);
+        float top = CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y;
+
+        // VIEW LAST RECORDING BUTTON
+        ImGui.SetCursorScreenPos(new(xs[0], top));
+        if (ImGui.Button("View last recording", new Vector2(recordingWidth, square)))
         {
-            // VIEW LAST RECORDING BUTTON
-            ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(50)).Y));
-            if (ImGui.Button("View last recording", ImGuiUtils.FixedSize(new Vector2(180, 50))))
+            var recordedMidi = MidiRecording.GetRecordedMidi();
+            if (recordedMidi != null)
             {
-                var recordedMidi = MidiRecording.GetRecordedMidi();
-                if (recordedMidi != null)
+                LeftRightData.S_IsRightNote.Clear();
+                foreach (var n in recordedMidi.GetNotes())
                 {
-                    LeftRightData.S_IsRightNote.Clear();
-                    foreach (var n in recordedMidi.GetNotes())
-                    {
-                        LeftRightData.S_IsRightNote.Add(true);
-                    }
-                    MidiFileHandler.LoadMidiFile(recordedMidi);
-                    WindowsManager.SetWindow(Enums.Windows.MidiPlayback);
+                    LeftRightData.S_IsRightNote.Add(true);
                 }
+                MidiFileHandler.LoadMidiFile(recordedMidi);
+                WindowsManager.SetWindow(Enums.Windows.MidiPlayback);
             }
-
-            // FALLSPEED DROPDOWN LIST
-            ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - ImGuiUtils.FixedSize(new Vector2(220)).X, CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(110)).Y));
-            if (ImGui.BeginCombo("##Fall speed", $"{FallSpeed}",
-                ImGuiComboFlags.WidthFitPreview | ImGuiComboFlags.HeightLarge))
-            {
-                foreach (var speed in Enum.GetValues(typeof(FallSpeeds)))
-                {
-                    if (ImGui.Selectable(speed.ToString()))
-                    {
-                        SetFallSpeed((FallSpeeds)speed);
-                    }
-                }
-                ImGui.EndCombo();
-            }
-
-            var fullScreenIcon = Program._window.WindowState == WindowState.BorderlessFullScreen ? FontAwesome6.Minimize : FontAwesome6.Expand;
-
-            // FULLSCREEN BUTTON
-            ImGui.PushFont(FontController.Font16_Icon16);
-            ImGui.SetCursorScreenPos(IconSlot(0));
-            if (ImGui.Button(fullScreenIcon, ImGuiUtils.FixedSize(new Vector2(50))))
-            {
-                var windowsState = Program._window.WindowState == WindowState.BorderlessFullScreen ? WindowState.Normal : WindowState.BorderlessFullScreen;
-                Program._window.WindowState = windowsState;
-            }
-            ImGui.PopFont();
         }
+
+        var fullScreenIcon = Program._window.WindowState == WindowState.BorderlessFullScreen ? FontAwesome6.Minimize : FontAwesome6.Expand;
+
+        // FULLSCREEN BUTTON
+        ImGui.PushFont(FontController.Font16_Icon16);
+        ImGui.SetCursorScreenPos(new(xs[1], top));
+        if (ImGui.Button(fullScreenIcon, new Vector2(square)))
+        {
+            var windowsState = Program._window.WindowState == WindowState.BorderlessFullScreen ? WindowState.Normal : WindowState.BorderlessFullScreen;
+            Program._window.WindowState = windowsState;
+        }
+        ImGui.PopFont();
+        ImGui.SetItemTooltip("Full screen");
+
+        // FALLSPEED DROPDOWN LIST
+        float rowTop = CanvasPos.Y + ImGuiUtils.FixedSize(new Vector2(110)).Y;
+        ImGui.SetCursorScreenPos(new(xs[0], rowTop + ImGui.GetStyle().FramePadding.Y));
+        ImGui.TextDisabled("fall speed");
+        ImGui.SetCursorScreenPos(new(xs[0] + ImGui.CalcTextSize("fall speed").X + ImGuiUtils.Scaled(10), rowTop));
+        if (ImGui.BeginCombo("##Fall speed", $"{FallSpeed}",
+            ImGuiComboFlags.WidthFitPreview | ImGuiComboFlags.HeightLarge))
+        {
+            foreach (var speed in Enum.GetValues(typeof(FallSpeeds)))
+            {
+                if (ImGui.Selectable(speed.ToString()))
+                {
+                    SetFallSpeed((FallSpeeds)speed);
+                }
+            }
+            ImGui.EndCombo();
+        }
+    }
+
+    /// <summary>An empty, silent canvas says nothing about why, so it says what to do instead.</summary>
+    private static void DrawFreePlayHint()
+    {
+        if (IOHandle.NoteRects.Count > 0)
+            return;
+
+        string hint = DevicesManager.IDevice == null
+            ? "No MIDI input chosen. Pick a keyboard in Settings, then play any key."
+            : "Play any key. Notes rise from the keyboard.";
+
+        using AutoFont small = new(FontController.Font16_Icon12);
+        var size = ImGui.CalcTextSize(hint);
+        var at = new Vector2((ImGui.GetIO().DisplaySize.X - size.X) / 2, CanvasPos.Y + (PianoRenderer.P.Y - CanvasPos.Y) / 2);
+        ImGui.GetWindowDrawList().AddText(at, ImGui.GetColorU32(Palette.Tertiary), hint);
     }
 }

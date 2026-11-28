@@ -32,7 +32,7 @@ public static class ScreenCanvasControls
     private static float _fallSpeedVal = 2f;
     public static float FallSpeedVal => _fallSpeedVal;
     public static FallSpeeds FallSpeed { get; private set; } = FallSpeeds.Default;
-    public static TextTypes TextType { get; private set; } = TextTypes.Velocity;
+    public static TextTypes TextType { get; private set; } = TextTypes.NoteName;
 
     public static void SetLearningMode(bool onoff)
     {
