@@ -13,7 +13,7 @@ namespace Openthesia.Core.Midi;
 public static class FingeringAssignments
 {
     /// <summary>Raised whenever the suggestions change, so fingerings saved by an older version are redone.</summary>
-    public const int Version = 4;
+    public const int Version = 5;
 
     private const int MaxFinger = 5;
 
@@ -28,6 +28,12 @@ public static class FingeringAssignments
 
     /// <summary>One finger on two nearby keys in a row breaks a melody's legato.</summary>
     private const double SameFingerCost = WrongOrderShiftCost;
+
+    /// <summary>
+    /// One finger cannot be on two keys at once: with no gap between them (a written legato), moving it to the
+    /// next key is close to unplayable, and so is a crossing that is not a thumb pass.
+    /// </summary>
+    private const double LegatoSameFingerCost = SameFingerCost + 3;
 
     /// <summary>
     /// When a key was let go before a leap, the hand repositions in the gap (a bass on 5 every beat, a thumb
@@ -85,6 +91,10 @@ public static class FingeringAssignments
     /// <summary>The index finger crosses the thumb much less easily than the middle finger.</summary>
     private const double IndexThumbPassCost = 2.5;
 
+    /// <summary>The index finger passes the thumb easily up to a major third; per semitone wider it costs this much.</summary>
+    private const int WidestEasyIndexPass = 4;
+    private const double WideIndexPassCost = 2;
+
     /// <summary>The ring finger crosses the thumb a little less easily than the middle finger.</summary>
     private const double RingThumbPassCost = 1;
 
@@ -98,6 +108,7 @@ public static class FingeringAssignments
     /// <summary>The thumb on a black key in a line; in a chord of black keys it is often unavoidable.</summary>
     private const double ThumbOnBlackCost = 3;
 
+    /// <summary>In a chord, or on a long key the hand is placed on after a rest.</summary>
     private const double ThumbOnBlackInChordCost = 1;
 
     /// <summary>An octave on two white keys needs a large hand on 1-4; 4 is for black-key octaves.</summary>
@@ -248,7 +259,8 @@ public static class FingeringAssignments
         var totals = new double[moments.Count][];
         var previousState = new int[moments.Count][];
 
-        totals[0] = states[0].Select((state, s) => ShapeCost(moments[0].Pitches, state, isRightHand) +
+        totals[0] = states[0].Select((state, s) => ShapeCost(moments[0].Pitches, state, isRightHand,
+                                                       isPlacedFreely: IsLong(moments[0], window)) +
                                                    TemplateCost(templates, 0, s)).ToArray();
         previousState[0] = new int[states[0].Count];
 
@@ -258,7 +270,11 @@ public static class FingeringAssignments
             var to = moments[m];
             var isHeld = from.Ends.Select(end => end > to.Time + window).ToArray();
             var isReleased = from.Ends.Select(end => to.Time - end >= Math.Max(1, 2 * window)).ToArray();
+            var isLegato = from.Ends.Select(end => window > 0 && to.Time - end < window).ToArray();
             bool isUnhurried = window > 0 && to.Time - from.Time >= HopTime * window;
+
+            // A chord or octave let go as a block by the next onset, with time to move, is not legato.
+            bool isBlockLifted = from.Pitches.Length > 1 && isUnhurried && from.Ends.All(end => end <= to.Time);
             var isLifted = from.Ends
                 .Select(end => isRightHand && isUnhurried && StartsChordPosition(moments, m) && end <= to.Time)
                 .ToArray();
@@ -269,15 +285,17 @@ public static class FingeringAssignments
             for (int s = 0; s < states[m].Count; s++)
             {
                 var toFingers = states[m][s];
-                double shape = ShapeCost(to.Pitches, toFingers, isRightHand) + TemplateCost(templates, m, s) +
+                bool isPlacedFreely = isReleased.All(isFree => isFree) && IsLong(to, window);
+                double shape = ShapeCost(to.Pitches, toFingers, isRightHand, isPlacedFreely) +
+                               TemplateCost(templates, m, s) +
                                (!isRightHand && IsBassDrop(moments, m) && toFingers[0] != MaxFinger ? BassFingerCost : 0);
                 double best = double.MaxValue;
                 for (int p = 0; p < states[m - 1].Count; p++)
                 {
                     var fromFingers = states[m - 1][p];
                     double total = totals[m - 1][p] +
-                                   MoveCost(from.Pitches, fromFingers, isHeld, isReleased, isLifted, to.Pitches,
-                                       toFingers, isRightHand) +
+                                   MoveCost(from.Pitches, fromFingers, isHeld, isReleased, isBlockLifted, isLifted,
+                                       isLegato, to.Pitches, toFingers, isRightHand) +
                                    PivotCost(moments, states, previousState, m, p, toFingers) +
                                    PositionCost(from.Pitches, fromFingers, to.Pitches, toFingers, isRightHand) +
                                    OlderHeldCost(moments, states, previousState, olderHeld, m, p, to.Pitches,
@@ -391,6 +409,10 @@ public static class FingeringAssignments
         moments[m].Pitches.Length > 1 ||
         (m + 1 < moments.Count && moments[m + 1].Pitches.Length > 1 && moments[m + 1].Pitches[0] > moments[m].Pitches[0]);
 
+    /// <summary>Held a quarter note (eight 32nds) or longer.</summary>
+    private static bool IsLong(Moment moment, long window) =>
+        window > 0 && moment.Ends.Max() - moment.Time >= 8 * window;
+
     private static bool IsBassDrop(List<Moment> moments, int m)
     {
         var to = moments[m];
@@ -499,12 +521,15 @@ public static class FingeringAssignments
     /// The cost of holding one moment's keys under one fingering. A chord also pays when its fingers sit
     /// closer or wider than its keys, so a triad spreads over 1-3-5 rather than bunching on 1-2-3.
     /// </summary>
-    private static double ShapeCost(int[] pitches, int[] fingers, bool isRightHand)
+    /// <param name="isPlacedFreely">
+    /// A long key struck after every key before was let go: the hand places itself, the thumb on a black key too.
+    /// </param>
+    private static double ShapeCost(int[] pitches, int[] fingers, bool isRightHand, bool isPlacedFreely)
     {
         double cost = 0;
         for (int k = 0; k < pitches.Length; k++)
         {
-            cost += FingerCost(pitches[k], fingers[k], pitches.Length > 1);
+            cost += FingerCost(pitches[k], fingers[k], pitches.Length > 1 || isPlacedFreely);
             if (k > 0)
             {
                 double restingGap = Math.Abs(RestingOffsets[fingers[k] - 1] - RestingOffsets[fingers[k - 1] - 1]);
@@ -514,9 +539,7 @@ public static class FingeringAssignments
             for (int j = k + 1; j < pitches.Length; j++)
             {
                 cost += SpanCost(fingers[k], pitches[k], fingers[j], pitches[j], isRightHand);
-                bool isWhiteOctaveOnRing = Math.Abs(pitches[j] - pitches[k]) >= 12 && !IsBlack(pitches[j]) &&
-                                           !IsBlack(pitches[k]) && fingers[k] * fingers[j] == 4;
-                cost += isWhiteOctaveOnRing ? WhiteOctaveRingCost : 0;
+                cost += IsWhiteOctaveOnRing(pitches[k], fingers[k], pitches[j], fingers[j]) ? WhiteOctaveRingCost : 0;
             }
         }
 
@@ -528,8 +551,9 @@ public static class FingeringAssignments
     /// key now struck, so a chord is judged by how well the whole hand position follows on. A key still held
     /// pins the hand: it allows no jump and its finger is not free.
     /// </summary>
+    /// <param name="isBlockLifted">The previous chord was let go as a whole: the next keys are not legato.</param>
     private static double MoveCost(int[] fromPitches, int[] fromFingers, bool[] isHeld, bool[] isReleased,
-        bool[] isLifted, int[] toPitches, int[] toFingers, bool isRightHand)
+        bool isBlockLifted, bool[] isLifted, bool[] isLegato, int[] toPitches, int[] toFingers, bool isRightHand)
     {
         bool isChordMove = fromPitches.Length > 1 || toPitches.Length > 1;
         bool isParallelBlock = isChordMove && IsSameShape(fromPitches, toPitches);
@@ -541,7 +565,9 @@ public static class FingeringAssignments
             for (int j = 0; j < toPitches.Length; j++)
             {
                 bool isThumbHop = fromFingers[i] == 1 && isLifted[i];
-                if (isChordMove && !isParallelBlock && !isHeld[i] && !isReleased[i] && !isThumbHop &&
+                // A key the block repeats keeps its finger whether or not the block was lifted.
+                bool isLetGo = isReleased[i] || (isBlockLifted && fromPitches[i] != toPitches[j]);
+                if (isChordMove && !isParallelBlock && !isHeld[i] && !isLetGo && !isThumbHop &&
                     IsSlide(fromFingers[i], fromPitches[i], toFingers[j], toPitches[j]))
                 {
                     // One finger stepping into or out of a chord breaks the legato like it does in a melody,
@@ -563,7 +589,7 @@ public static class FingeringAssignments
                 cost += isHeld[i]
                     ? HeldCost(fromFingers[i], fromPitches[i], toFingers[j], toPitches[j], isRightHand)
                     : StepCost(fromFingers[i], fromPitches[i], toFingers[j], toPitches[j], isRightHand, isChordMove,
-                        isReleased[i], isLifted[i]);
+                        isLetGo, isLifted[i], isLegato[i] && !isLetGo);
             }
         }
 
@@ -611,8 +637,9 @@ public static class FingeringAssignments
     /// <param name="isChordMove">Chords move as a block and cannot be legato: the same finger is only a jump.</param>
     /// <param name="isReleased">The key was let go a 16th note or more before the next one is struck.</param>
     /// <param name="isLifted">The key is let go by the time the next is struck, and there is time to move.</param>
+    /// <param name="isLegato">The key sounds until (within a 32nd of) the next one is struck.</param>
     private static double StepCost(int fromFinger, int fromPitch, int toFinger, int toPitch, bool isRightHand,
-        bool isChordMove, bool isReleased, bool isLifted)
+        bool isChordMove, bool isReleased, bool isLifted, bool isLegato)
     {
         if (fromPitch == toPitch)
         {
@@ -630,12 +657,14 @@ public static class FingeringAssignments
             }
 
             bool breaksLegato = discount == 0 && !isChordMove && distance <= SameFingerReach;
-            return (breaksLegato ? SameFingerCost : ShiftCost) - discount;
+            double sameFinger = isLegato ? LegatoSameFingerCost : SameFingerCost;
+            return (breaksLegato ? sameFinger : ShiftCost) - discount;
         }
 
-        double cost = BlackKeyContextCost(fromFinger, fromPitch, toPitch) + BlackKeyContextCost(toFinger, toPitch, fromPitch);
+        double cost = BlackKeyContextCost(fromFinger, fromPitch, toPitch) + BlackKeyContextCost(toFinger, toPitch, fromPitch) +
+                      (IsWhiteOctaveOnRing(fromPitch, fromFinger, toPitch, toFinger) ? WhiteOctaveRingCost : 0);
         double inHand = SpanCost(fromFinger, fromPitch, toFinger, toPitch, isRightHand);
-        return cost + Math.Min(inHand, JumpCost(fromFinger, fromPitch, toFinger, toPitch, isRightHand) - discount);
+        return cost + Math.Min(inHand, JumpCost(fromFinger, fromPitch, toFinger, toPitch, isRightHand, isLegato) - discount);
     }
 
     /// <summary>Parncutt's stretch, small-span and large-span rules plus the thumb passing under or over.</summary>
@@ -663,7 +692,9 @@ public static class FingeringAssignments
         }
 
         // A thumb pass is judged by its own comfort limit, not by how cramped an uncrossed pair would be.
+        // The index finger passes a third easily; wider, a 2-3 or 2-4 stretch is the better shape.
         cost += ThumbPassCost + PassingFingerCost(highFinger, highPitch);
+        cost += WideIndexPass(highFinger, -span);
         return IsBlack(highPitch) && !IsBlack(lowPitch) ? cost - BlackOverWhitePassDiscount : cost;
     }
 
@@ -678,7 +709,8 @@ public static class FingeringAssignments
     /// Moving the hand to the next key. Beyond an octave any finger order works; within it, a finger order
     /// that runs against the pitch is only fine when the thumb passes, and only over a distance it can pass.
     /// </summary>
-    private static double JumpCost(int fromFinger, int fromPitch, int toFinger, int toPitch, bool isRightHand)
+    private static double JumpCost(int fromFinger, int fromPitch, int toFinger, int toPitch, bool isRightHand,
+        bool isLegato)
     {
         int distance = Math.Abs(toPitch - fromPitch);
         int handStep = isRightHand ? toPitch - fromPitch : fromPitch - toPitch;
@@ -691,16 +723,25 @@ public static class FingeringAssignments
         var (thumb, other) = handStep > 0 ? (toFinger, fromFinger) : (fromFinger, toFinger);
         bool isThumbPass = CanPassThumb(thumb, other) && distance <= WidestThumbPass;
         int otherPitch = handStep > 0 ? fromPitch : toPitch;
-        return isThumbPass ? ThumbPassShiftCost + PassingFingerCost(other, otherPitch) : WrongOrderShiftCost;
+        return isThumbPass
+            ? ThumbPassShiftCost + PassingFingerCost(other, otherPitch) + WideIndexPass(other, distance)
+            : WrongOrderShiftCost + (isLegato ? LegatoSameFingerCost - SameFingerCost : 0);
     }
 
-    private static double FingerCost(int pitch, int finger, bool isInChord) =>
+    private static double WideIndexPass(int passingFinger, int distance) =>
+        passingFinger == 2 ? WideIndexPassCost * Math.Max(0, distance - WidestEasyIndexPass) : 0;
+
+    private static double FingerCost(int pitch, int finger, bool isPlacedFreely) =>
         (finger == 4 ? WeakFingerCost : 0) +
-        (finger == 1 && IsBlack(pitch) ? (isInChord ? ThumbOnBlackInChordCost : ThumbOnBlackCost) : 0);
+        (finger == 1 && IsBlack(pitch) ? (isPlacedFreely ? ThumbOnBlackInChordCost : ThumbOnBlackCost) : 0);
 
     /// <summary>The thumb or little finger on a black key is worse when the neighbouring key is white.</summary>
     private static double BlackKeyContextCost(int finger, int pitch, int neighbourPitch) =>
         (finger == 1 || finger == MaxFinger) && IsBlack(pitch) && !IsBlack(neighbourPitch) ? 1 : 0;
+
+    /// <summary>An octave or more between two white keys on thumb and ring finger, played together or broken.</summary>
+    private static bool IsWhiteOctaveOnRing(int pitchA, int fingerA, int pitchB, int fingerB) =>
+        Math.Abs(pitchB - pitchA) >= 12 && !IsBlack(pitchA) && !IsBlack(pitchB) && fingerA * fingerB == 4;
 
     private static bool IsBlack(int pitch) => IsBlackPitchClass[pitch % 12];
 

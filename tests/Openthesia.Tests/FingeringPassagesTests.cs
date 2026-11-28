@@ -254,6 +254,74 @@ public class FingeringPassagesTests
     }
 
     [Fact]
+    public void Starts_an_arpeggio_on_the_thumb_right_after_an_octave_that_ends_at_its_first_note()
+    {
+        // Love Story x Golden Brown, right hand bar 32: B4/B5 ends one tick before G4; was 3 1 3 1 2 4.
+        var notes = new List<Note> { N(71, 0, 479), N(83, 0, 479) };
+        notes.AddRange(new[] { 67, 71, 74, 79, 83, 86 }.Select((pitch, i) => N(pitch, 480 + i * 160, 159)));
+        notes.Add(N(81, 1440, 1439));
+
+        var fingers = Right(notes);
+
+        // 1 2 3 1, then 2 3 / 2 4 / 3 5: one thumb pass, no second one.
+        Assert.Equal([1, 2, 3, 1], fingers.Skip(2).Take(4));
+        Assert.True(fingers[5] < fingers[6] && fingers[6] < fingers[7], $"[{string.Join(",", fingers)}]");
+    }
+
+    [Fact]
+    public void Plays_a_first_inversion_arpeggio_without_passing_the_index_finger_over_a_fourth()
+    {
+        // Sadness and Sorrow (Easy), right hand bar 50 (96 ticks per quarter scaled by 5): was 1 2 1 2 4. In the
+        // piece the E minor chord that follows keeps 1 2 1 2 4 (G5 and B5 then stay on 2 and 4 into it).
+        var notes = new List<Note> { N(67, 0, 595), N(71, 0, 595), N(76, 0, 595) };
+        notes.AddRange(new[] { 67, 71, 76, 79, 83 }.Select((pitch, i) => N(pitch, 720 + i * 240, 235)));
+
+        var fingers = Right(notes);
+
+        // 1 2 4 1 2 / 1 2 3 1 2 / 1 2 4 1 3: the thumb passes once, under 3 or 4, never under 2 across a fourth.
+        string where = $"[{string.Join(",", fingers)}]";
+        Assert.True(fingers[3] == 1 && fingers[4] == 2 && fingers[5] is 3 or 4 && fingers[6] == 1 && fingers[7] is 2 or 3, where);
+    }
+
+    [Fact]
+    public void Plays_broken_white_key_octaves_on_1_5_and_black_key_ones_alike()
+    {
+        // Love Story x Golden Brown, right hand bars 46-47: was B6:4 B5:1 x3, then A6:5 A5:1.
+        // Entered from an E6/E7 octave that ends one tick before the first high key, as in bar 45.
+        List<Note> Broken(int low) => new[] { N(88, 0, 479), N(100, 0, 479) }.Concat(Enumerable.Range(0, 3)
+            .SelectMany(i => new[] { N(low + 12, 480 + i * 480, 287), N(low, 480 + i * 480 + 288, 191) })).ToList();
+
+        var white = Right(Broken(83));
+        var black = Right(Broken(82));
+
+        Assert.All([2, 4, 6], i => Assert.Equal(5, white[i]));
+        Assert.All([3, 5, 7], i => Assert.Equal(1, white[i]));
+        Assert.Single(new[] { 2, 4, 6 }.Select(i => black[i]).Distinct());
+        Assert.Contains(black[2], new[] { 4, 5 });
+    }
+
+    [Fact]
+    public void Keeps_the_last_cell_of_a_left_hand_16th_loop_on_4_3_2_before_a_long_note()
+    {
+        // Children (Long), left hand bar 50 (120 ticks per quarter scaled by 4): was G4:4 G#4:3 C5:3, D#5:2.
+        // The loop runs six cells (bars 49-50) before the long D#5.
+        var notes = new List<Note>();
+        for (int cell = 0; cell < 6; cell++)
+        {
+            long t = cell * 480;
+            notes.AddRange([N(65, t, 120), N(77, t, cell == 0 ? 2880 : 480), N(67, t + 112, 120), N(68, t + 240, 120),
+                N(72, t + 360, 120)]);
+        }
+
+        notes.Add(N(75, 3600, 3120));
+
+        var fingers = Left(notes);
+
+        Assert.Equal([4, 3, 2], fingers.Skip(27).Take(3));
+        Assert.Equal(1, fingers[30]);
+    }
+
+    [Fact]
     public void Pins_the_fingering_of_real_excerpts_to_the_version()
     {
         // A cost change shows up here: when it changes this output on purpose, bump
@@ -262,6 +330,7 @@ public class FingeringPassagesTests
         {
             [3] = "434512123451321|55421515421|123123412312345|543214321321321",
             [4] = "434512123451321|55421515421|123123412312345|543214321321321|13513511351351",
+            [5] = "434512123451321|55421515421|123123412312345|543214321321321|13513511351351|15123135",
         };
 
         Assert.True(snapshots.ContainsKey(FingeringAssignments.Version),
@@ -287,8 +356,10 @@ public class FingeringPassagesTests
             N(chord.Item1, bar * 1728 + 960, 191), N(chord.Item2, bar * 1728 + 1152, 383), N(chord.Item3, bar * 1728 + 1152, 383),
             N(chord.Item1, bar * 1728 + 1536, 191),
         }).ToList();
+        var arpeggio = new List<Note> { N(71, 0, 479), N(83, 0, 479) };
+        arpeggio.AddRange(new[] { 67, 71, 74, 79, 83, 86 }.Select((pitch, i) => N(pitch, 480 + i * 160, 159)));
         return $"{string.Join("", Right(chorus))}|{string.Join("", Left(bass))}|{string.Join("", Right(scale))}|" +
-               $"{string.Join("", Left(scale))}|{string.Join("", Right(ostinato))}";
+               $"{string.Join("", Left(scale))}|{string.Join("", Right(ostinato))}|{string.Join("", Right(arpeggio))}";
     }
 
     private static void AssertNoThumbOnBlack(List<Note> notes)
