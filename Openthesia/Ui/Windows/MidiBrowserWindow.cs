@@ -110,10 +110,24 @@ public class MidiBrowserWindow : ImGuiWindow
         float listWidth = _io.DisplaySize.X - listLeft - detail;
 
         var shown = Shown();
+        _selected = LibraryPick.Default(_selected, shown, LastPlayed);
+
+        // Enter opens the selected piece's setup, the same as the Practise button's neighbour.
+        if (ImGui.IsKeyPressed(ImGuiKey.Enter, false) && !ImGui.IsAnyItemActive() && _selected != string.Empty)
+        {
+            ModeSelectionWindow.Open(_selected);
+            return;
+        }
 
         DrawFilters(new Vector2(AppRail.Scaled, 0), filters);
         DrawList(new Vector2(listLeft, 0), listWidth, shown);
         DrawDetail(new Vector2(_io.DisplaySize.X - detail, 0), detail);
+    }
+
+    private static DateTime? LastPlayed(string path)
+    {
+        var runs = ScoreBook.RunsFor(path);
+        return runs.Count == 0 ? null : runs[^1].StartedUtc;
     }
 
     private IReadOnlyList<string> Shown()
@@ -157,8 +171,8 @@ public class MidiBrowserWindow : ImGuiWindow
         var shelves = new (Shelf Shelf, string Icon, Vector4? Swatch, string Label, int Count)[]
         {
             (Shelf.All, FontAwesome6.LayerGroup, null, "All pieces", _midiFiles.Count),
-            (Shelf.Recent, FontAwesome6.ClockRotateLeft, null, "Recent", _recentFiles.Count),
-            (Shelf.InProgress, string.Empty, Palette.Rough, "In progress", started - clean),
+            (Shelf.Recent, FontAwesome6.ClockRotateLeft, null, "Recently opened", _recentFiles.Count),
+            (Shelf.InProgress, string.Empty, Palette.Warning, "In progress", started - clean),
             (Shelf.NearlyThere, string.Empty, Palette.Clean, "Nearly there", clean),
             (Shelf.NotStarted, string.Empty, Palette.Unplayed, "Not started", _midiFiles.Count - started),
         };
@@ -179,10 +193,18 @@ public class MidiBrowserWindow : ImGuiWindow
         using (AutoFont body = new(FontController.GetFontOfSize(15)))
         using (AutoFont _ = new(FontController.Font16_Icon12))
         {
+            // The folder's own name is what tells two folders apart; the full path is on hover.
             foreach (var folder in MidiPathsManager.MidiPaths)
             {
-                Cards.Text(new Vector2(origin.X + padding.X + U(14), y),
-                    $"{FontAwesome6.Folder}   {Trim(CompactPath(folder), rowWidth - U(40))}", Palette.Secondary);
+                var at = new Vector2(origin.X + padding.X + U(14), y);
+                Cards.Text(at, $"{FontAwesome6.Folder}   {Trim(ScreenText.FolderName(folder), rowWidth - U(40))}",
+                    Palette.Secondary);
+
+                if (ImGui.IsMouseHoveringRect(at - new Vector2(U(4)), at + new Vector2(rowWidth, U(26))))
+                {
+                    ImGui.SetTooltip(CompactPath(folder));
+                }
+
                 y += U(38);
             }
         }
@@ -292,8 +314,8 @@ public class MidiBrowserWindow : ImGuiWindow
         float field = U(46);
         float top = (height - field) / 2;
 
-        float refreshWidth = field;
-        float sortWidth = U(120);
+        float refreshWidth = U(118);
+        float sortWidth = U(140);
         float openWidth = U(150);
         float searchWidth = width - padding * 2 - refreshWidth - sortWidth - openWidth - U(42);
 
@@ -320,7 +342,7 @@ public class MidiBrowserWindow : ImGuiWindow
         using (AutoFont body = new(FontController.GetFontOfSize(15)))
         {
             var sortAt = new Vector2(searchAt.X + searchWidth + U(14), top);
-            string sort = $"{(_alphabeticOrder ? FontAwesome6.ArrowDownAZ : FontAwesome6.ArrowUpAZ)}  Name";
+            string sort = $"{(_alphabeticOrder ? FontAwesome6.ArrowDownAZ : FontAwesome6.ArrowUpAZ)}  Sort: Name";
 
             if (Cards.Button(sort, sortAt, new Vector2(sortWidth, field), primary: false))
             {
@@ -329,7 +351,7 @@ public class MidiBrowserWindow : ImGuiWindow
             }
 
             var refreshAt = new Vector2(sortAt.X + sortWidth + U(14), top);
-            if (Cards.Button(FontAwesome6.ArrowsRotate, refreshAt, new Vector2(refreshWidth, field), primary: false))
+            if (Cards.Button($"{FontAwesome6.ArrowsRotate}  Rescan", refreshAt, new Vector2(refreshWidth, field), primary: false))
             {
                 _timeSinceScan = float.MaxValue;
             }
@@ -348,16 +370,16 @@ public class MidiBrowserWindow : ImGuiWindow
 
     private void DrawColumnHeadings(Vector2 origin, float width, float header)
     {
-        using AutoFont label = new(FontController.LabelSmall);
+        using AutoFont label = new(FontController.Label);
 
         float y = header + U(14);
         float right = origin.X + width - U(30);
 
-        Cards.Text(new Vector2(origin.X + U(30), y), "PIECE", Palette.Tertiary);
-        Cards.Text(new Vector2(origin.X + U(30) + U(400), y), "LENGTH", Palette.Tertiary);
-        Cards.Text(new Vector2(origin.X + U(30) + U(500), y), "PROGRESS", Palette.Tertiary);
-        Cards.TextRight(right - U(150), y, "BEST", Palette.Tertiary);
-        Cards.TextRight(right, y, "LAST PLAYED", Palette.Tertiary);
+        Cards.Text(new Vector2(origin.X + U(30), y), "PIECE", Palette.Label);
+        Cards.Text(new Vector2(origin.X + U(30) + U(400), y), "LENGTH", Palette.Label);
+        Cards.Text(new Vector2(origin.X + U(30) + U(500), y), "PROGRESS", Palette.Label);
+        Cards.TextRight(right - U(150), y, "BEST", Palette.Label);
+        Cards.TextRight(right, y, "LAST PLAYED", Palette.Label);
     }
 
     private void DrawRow(Vector2 origin, float width, float height, string filePath)
@@ -367,7 +389,14 @@ public class MidiBrowserWindow : ImGuiWindow
         var drawList = ImGui.GetWindowDrawList();
 
         drawList.AddRectFilled(origin, origin + size,
-            Palette.U32(selected ? Palette.Panel : new Vector4(1, 1, 1, 0.02f)), U(11));
+            Palette.U32(selected ? Palette.Selected : new Vector4(1, 1, 1, 0.02f)), U(11));
+
+        if (selected)
+        {
+            // The row the detail pane describes, marked by more than a shade.
+            drawList.AddRectFilled(origin, new Vector2(origin.X + U(3), origin.Y + size.Y), Palette.U32(Palette.Clean),
+                U(2));
+        }
 
         ImGui.SetCursorScreenPos(origin);
         if (ImGui.InvisibleButton($"##row{filePath}", size))
@@ -394,37 +423,57 @@ public class MidiBrowserWindow : ImGuiWindow
         using (AutoFont name = new(FontController.GetFontOfSize(17)))
         {
             Cards.Text(new Vector2(left, middle - U(20)),
-                Trim(Path.GetFileNameWithoutExtension(filePath), U(380)), Palette.Text);
+                Trim(Path.GetFileNameWithoutExtension(filePath), U(380)), selected ? new Vector4(1, 1, 1, 1) : Palette.Text);
         }
 
-        var (state, stateColor) = StateOf(score);
-        using (AutoFont label = new(FontController.LabelSmall))
+        var (state, stateColor) = PieceState.Of(score?.BestAccuracy);
+        using (AutoFont label = new(FontController.Label))
         {
-            Cards.Text(new Vector2(left, middle + U(6)), state, stateColor);
+            Cards.Text(new Vector2(left, middle + U(6)), state.ToUpperInvariant(), stateColor);
         }
 
         if (MidiDurations.For(filePath) is { } length)
         {
-            Cards.Mono(new Vector2(left + U(400), middle - U(8)), $"{length:m\\:ss}", Palette.Tertiary, 13);
+            Cards.Mono(new Vector2(left + U(400), middle - U(8)), $"{length:m\\:ss}", Palette.Secondary, 13);
         }
 
+        // An unplayed piece has no progress to draw; a dash says so without five identical empty tracks.
+        var ribbon = _ribbons.GetValueOrDefault(filePath, []);
         float ribbonLeft = left + U(500);
         float ribbonRight = right - U(190);
-        Cards.Ribbon(new Vector2(ribbonLeft, middle - U(4)), new Vector2(MathF.Max(U(60), ribbonRight - ribbonLeft), U(8)),
-            _ribbons.GetValueOrDefault(filePath, []), U(3));
+        if (ribbon.Count > 0)
+        {
+            Cards.Ribbon(new Vector2(ribbonLeft, middle - U(4)), new Vector2(MathF.Max(U(60), ribbonRight - ribbonLeft), U(8)),
+                ribbon, U(3));
+        }
 
         if (score != null)
         {
             using AutoFont mono = new(FontController.Mono(15));
             Cards.TextRight(right - U(150), middle - U(10), $"{score.BestAccuracy * 100:0}%", Palette.Text);
         }
+        else
+        {
+            DrawDash(right - U(150), middle);
+        }
 
         var runs = ScoreBook.RunsFor(filePath);
         if (runs.Count > 0)
         {
             using AutoFont body = new(FontController.GetFontOfSize(15));
-            Cards.TextRight(right, middle - U(10), Ago(runs[^1].StartedUtc.ToLocalTime()), Palette.Tertiary);
+            Cards.TextRight(right, middle - U(10), Ago(runs[^1].StartedUtc.ToLocalTime()), Palette.Secondary);
         }
+        else
+        {
+            DrawDash(right, middle);
+        }
+    }
+
+    /// <summary>A short rule ending at <paramref name="right"/>: "no value", drawn, since the fonts carry no em dash.</summary>
+    private void DrawDash(float right, float middle)
+    {
+        ImGui.GetWindowDrawList().AddLine(new Vector2(right - U(12), middle), new Vector2(right, middle),
+            Palette.U32(ImGuiTheme.HtmlToVec4("#5A606A")), U(1.5f));
     }
 
     private void DrawDetail(Vector2 origin, float width)
@@ -439,8 +488,18 @@ public class MidiBrowserWindow : ImGuiWindow
 
         if (_selected == string.Empty || !File.Exists(_selected))
         {
+            float centre = _io.DisplaySize.Y / 2;
+            using (AutoFont icons = new(FontController.GetFontOfSize(30)))
+            {
+                var iconSize = ImGui.CalcTextSize(FontAwesome6.Music);
+                Cards.Text(new Vector2(origin.X + (width - iconSize.X) / 2, centre - U(56)), FontAwesome6.Music,
+                    Palette.Tertiary);
+            }
+
             using AutoFont body = new(FontController.GetFontOfSize(17));
-            Cards.Text(new Vector2(left, padding.Y), "Pick a piece to see how it has gone.", Palette.Tertiary);
+            string message = _midiFiles.Count == 0 ? "Add a folder to see your pieces." : "Pick a piece to see how it has gone.";
+            Cards.Text(new Vector2(origin.X + (width - ImGui.CalcTextSize(message).X) / 2, centre), message,
+                Palette.Secondary);
             return;
         }
 
@@ -454,21 +513,33 @@ public class MidiBrowserWindow : ImGuiWindow
         }
         y += U(44);
 
+        // An unplayed piece: one line instead of three empty stat boxes and two empty sections.
+        if (runs.Count == 0)
+        {
+            using (AutoFont body = new(FontController.GetFontOfSize(15)))
+            {
+                Cards.Text(new Vector2(left, y), ScreenText.UnplayedLine(MidiDurations.For(_selected)), Palette.Secondary);
+            }
+
+            DrawDetailActions(new Vector2(left, y + U(44)), inner);
+            return;
+        }
+
         var meta = new List<(string, Vector4)>();
         if (MidiDurations.For(_selected) is { } length)
         {
-            meta.Add(($"{length:m\\:ss}", Palette.Tertiary));
+            meta.Add(($"{length:m\\:ss}", Palette.Label));
         }
-        if (runs.Count > 0 && runs[^1].Bars.Count > 0)
+        if (runs[^1].Bars.Count > 0)
         {
-            meta.Add(($"{runs[^1].Bars[^1].Index} BARS", Palette.Tertiary));
+            meta.Add(($"{runs[^1].Bars[^1].Index} BARS", Palette.Label));
         }
         if (score != null)
         {
-            meta.Add(($"{score.Attempts} TRIES", Palette.Tertiary));
+            meta.Add(($"{score.Attempts} TRIES", Palette.Label));
         }
 
-        Cards.MetaRow(new Vector2(left, y), meta, 11);
+        Cards.MetaRow(new Vector2(left, y), meta, 12);
         y += U(34);
 
         double hours = runs.Sum(run => run.Seconds) / 3600;
@@ -490,19 +561,14 @@ public class MidiBrowserWindow : ImGuiWindow
             y += U(26);
         }
 
-        if (ribbon.Count == 0)
-        {
-            using AutoFont body = new(FontController.GetFontOfSize(15));
-            Cards.Text(new Vector2(left, y), "Not played yet.", Palette.Tertiary);
-            y += U(26);
-        }
-
         y += U(14);
         Cards.Label(new Vector2(left, y), $"last {Math.Min(RunsCharted, runs.Count)} runs");
         y += U(26);
         DrawRunChart(new Vector2(left, y), new Vector2(inner, U(76)), runs);
+        y += U(76) + U(24);
 
-        DrawDetailActions(new Vector2(left, _io.DisplaySize.Y - padding.Y - U(112)), inner);
+        // The actions sit under what justifies them, not at the foot of an empty column.
+        DrawDetailActions(new Vector2(left, y), inner);
     }
 
     private void DrawStatCards(Vector2 origin, float width, IReadOnlyList<(string Label, string Value)> stats)
@@ -565,7 +631,7 @@ public class MidiBrowserWindow : ImGuiWindow
             float height = MathF.Max(size.Y * recent[index].Accuracy, U(4));
             float x = origin.X + index * (slot + gap);
             drawList.AddRectFilled(new Vector2(x, floor - height), new Vector2(x + slot, floor),
-                Palette.U32(PracticeGrade.IsClean(recent[index].Accuracy) ? Palette.Clean : Palette.Rough), U(4));
+                Palette.U32(PracticeGrade.IsClean(recent[index].Accuracy) ? Palette.Clean : Palette.Warning), U(4));
         }
     }
 
@@ -597,14 +663,6 @@ public class MidiBrowserWindow : ImGuiWindow
             ModeSelectionWindow.OpenIn(_selected, learningMode: false, editMode: true);
         }
     }
-
-    /// <summary>Where a piece stands, from its best run. One word, so a list of forty stays scannable.</summary>
-    private static (string State, Vector4 Color) StateOf(SongScore? score) => score switch
-    {
-        null => ("NOT STARTED", Palette.Tertiary),
-        { BestAccuracy: >= PracticeGrade.CleanAccuracy } => ("NEARLY THERE", Palette.Clean),
-        _ => ("IN PROGRESS", Palette.RoughText),
-    };
 
     private static string Ago(DateTime when)
     {
