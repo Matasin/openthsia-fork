@@ -86,6 +86,12 @@ public static class PlaybackNoteLayout
         return new FingerBadgePlacement(center, false, fits ? textTop : null);
     }
 
+    /// <summary>The C1-C8 labels along the top of the note area. Badges and the side panel start below it.</summary>
+    public static float LaneLabelRowHeight(float scale) => 24f * scale;
+
+    /// <summary>The side panel hung under the lane labels: drawn from the top, C7 and C8 ran over its edge.</summary>
+    public static float SidePanelTop(float noteAreaTop, float scale) => noteAreaTop + LaneLabelRowHeight(scale) + 8f * scale;
+
     /// <summary>
     /// One 20 px badge on every block. Black keys are where finger choice matters most, so their badge
     /// is not shrunk to the narrow block: it overflows it, drawn above the block.

@@ -406,3 +406,15 @@ public class ArrangeHintTests
         Assert.Equal(15, PracticeChrome.KeycapFontSize);
     }
 }
+
+public class LaneLabelRowTests
+{
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(2f)]
+    public void Starts_the_side_panel_below_the_octave_labels(float scale)
+    {
+        float top = PlaybackNoteLayout.SidePanelTop(100, scale);
+        Assert.True(top >= 100 + PlaybackNoteLayout.LaneLabelRowHeight(scale) + 4 * scale);
+    }
+}

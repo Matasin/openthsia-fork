@@ -100,7 +100,7 @@ public class ScreenCanvas
     private static float NoteAreaTop => CanvasPos.Y + PracticeChrome.ArrangeBarHeight + PracticeChrome.HintsBandHeight;
 
     /// <summary>Badges stop below the C1-C8 lane labels, so the two never collide.</summary>
-    private static float BadgeAreaTop => NoteAreaTop + ImGuiUtils.Scaled(24);
+    private static float BadgeAreaTop => NoteAreaTop + PlaybackNoteLayout.LaneLabelRowHeight(FontController.DSF);
 
     private static readonly Vector4 EditedFingerCol = new(1f, 0.82f, 0.4f, 1f);
 
@@ -1359,8 +1359,7 @@ public class ScreenCanvas
         // Under the rail on the right, where it hangs off the button that opened it.
         float width = ImGuiUtils.FixedSize(new Vector2(230)).X;
         ImGui.SetCursorScreenPos(new(ImGui.GetIO().DisplaySize.X - width - ImGuiUtils.Scaled(20),
-            PracticeChrome.U(PracticeChrome.RailHeight + PracticeChrome.RibbonHeight)
-            + PracticeChrome.ArrangeBarHeight + PracticeChrome.HintsBandHeight + ImGuiUtils.Scaled(14)));
+            PlaybackNoteLayout.SidePanelTop(NoteAreaTop, FontController.DSF)));
 
         ImGui.PushStyleColor(ImGuiCol.ChildBg, Palette.Panel);
         ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, ImGuiUtils.Scaled(Cards.Radius));
