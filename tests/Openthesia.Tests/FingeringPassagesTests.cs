@@ -269,6 +269,37 @@ public class FingeringPassagesTests
     }
 
     [Fact]
+    public void Does_not_slide_one_finger_from_a_chord_into_the_next_key_written_legato()
+    {
+        // Sadness and Sorrow (Easy), right hand bars 47-50 as in the file (96 ticks per quarter). F#5 ends one tick
+        // before D5: the dyad was let go, but the line is legato; was A4:1+F#5:4 -> D5:4.
+        var notes = SadnessEasyRightBars47To50;
+        int fSharp = notes.FindIndex(note => note.NoteNumber == 78 && note.Time == 960);
+
+        var fingers = FingeringAssignments.Assign(notes, Enumerable.Repeat(true, notes.Count).ToList(),
+            ticksPerQuarterNote: 96);
+
+        Assert.NotEqual(fingers[fSharp], fingers[fSharp + 1]);
+    }
+
+    [Fact]
+    public void Does_not_slide_the_thumb_from_a_dyad_into_the_next_key_written_legato()
+    {
+        // Sadness and Sorrow (Hard), left hand bars 9-14 as in the file (192 ticks per quarter). Bars 10 and 14
+        // were C4:2+E4:1 -> D4:1 -> C4:2 -> E3:3 -> C3:5; E4 ends two ticks before D4.
+        var notes = SadnessHardLeftBars9To14;
+
+        var fingers = FingeringAssignments.Assign(notes, Enumerable.Repeat(false, notes.Count).ToList(),
+            ticksPerQuarterNote: 192);
+
+        foreach (long start in new long[] { 1056, 4128 })
+        {
+            int d4 = notes.FindIndex(note => note.NoteNumber == 62 && note.Time == start);
+            Assert.NotEqual(fingers[d4 - 1], fingers[d4]);
+        }
+    }
+
+    [Fact]
     public void Plays_a_first_inversion_arpeggio_without_passing_the_index_finger_over_a_fourth()
     {
         // Sadness and Sorrow (Easy), right hand bar 50 (96 ticks per quarter scaled by 5): was 1 2 1 2 4. In the
@@ -331,6 +362,8 @@ public class FingeringPassagesTests
             [3] = "434512123451321|55421515421|123123412312345|543214321321321",
             [4] = "434512123451321|55421515421|123123412312345|543214321321321|13513511351351",
             [5] = "434512123451321|55421515421|123123412312345|543214321321321|13513511351351|15123135",
+            [6] = "434512123451321|55421515421|123123412312345|543214321321321|13513511351351|15123135|" +
+                  "1515151515123524123515312512413|51312551312135513131351522135221452211312515312135",
         };
 
         Assert.True(snapshots.ContainsKey(FingeringAssignments.Version),
@@ -359,8 +392,13 @@ public class FingeringPassagesTests
         var arpeggio = new List<Note> { N(71, 0, 479), N(83, 0, 479) };
         arpeggio.AddRange(new[] { 67, 71, 74, 79, 83, 86 }.Select((pitch, i) => N(pitch, 480 + i * 160, 159)));
         return $"{string.Join("", Right(chorus))}|{string.Join("", Left(bass))}|{string.Join("", Right(scale))}|" +
-               $"{string.Join("", Left(scale))}|{string.Join("", Right(ostinato))}|{string.Join("", Right(arpeggio))}";
+               $"{string.Join("", Left(scale))}|{string.Join("", Right(ostinato))}|{string.Join("", Right(arpeggio))}" +
+               $"|{Joined(SadnessEasyRightBars47To50, true, 96)}|{Joined(SadnessHardLeftBars9To14, false, 192)}";
     }
+
+    private static string Joined(List<Note> notes, bool isRightHand, int ticksPerQuarterNote) => string.Join("",
+        FingeringAssignments.Assign(notes, Enumerable.Repeat(isRightHand, notes.Count).ToList(),
+            ticksPerQuarterNote: ticksPerQuarterNote));
 
     private static void AssertNoThumbOnBlack(List<Note> notes)
     {
@@ -371,6 +409,29 @@ public class FingeringPassagesTests
     }
 
     private static Note N(int pitch, long start, long length) => MidiBuilder.Note(pitch, start, length);
+
+    /// <summary>Sadness and Sorrow (Easy), right hand bars 47-50, 96 ticks per quarter.</summary>
+    private static readonly List<Note> SadnessEasyRightBars47To50 = Real((79, 0, 47), (91, 0, 47), (81, 48, 47), (93, 48, 47), (79, 96, 47), (91, 96, 47),
+            (78, 144, 143), (90, 144, 143), (71, 288, 91), (83, 288, 91), (76, 384, 216), (81, 384, 216),
+            (84, 384, 216), (88, 384, 216), (72, 672, 45), (76, 720, 45), (69, 768, 167), (72, 768, 167),
+            (76, 768, 167), (81, 768, 167), (69, 960, 95), (78, 960, 95), (74, 1056, 91), (67, 1152, 119),
+            (71, 1152, 119), (76, 1152, 119), (67, 1296, 47), (71, 1344, 47), (76, 1392, 47), (79, 1440, 47),
+            (83, 1488, 45));
+
+    /// <summary>Sadness and Sorrow (Hard), left hand bars 9-14, 192 ticks per quarter.</summary>
+    private static readonly List<Note> SadnessHardLeftBars9To14 = Real((52, 0, 94), (59, 96, 94), (64, 192, 94), (67, 192, 94), (66, 288, 190), (59, 480, 256),
+            (48, 768, 94), (55, 864, 94), (60, 960, 94), (64, 960, 94), (62, 1056, 160), (60, 1248, 94),
+            (52, 1344, 94), (48, 1440, 94), (38, 1536, 94), (50, 1536, 94), (42, 1632, 94), (45, 1728, 94),
+            (50, 1824, 94), (57, 1920, 94), (54, 2016, 94), (50, 2112, 94), (57, 2208, 94), (43, 2304, 94),
+            (50, 2400, 94), (62, 2496, 94), (67, 2496, 94), (59, 2592, 94), (38, 2688, 94), (45, 2784, 94),
+            (57, 2880, 94), (62, 2880, 94), (54, 2976, 94), (40, 3072, 94), (47, 3168, 94), (55, 3264, 94),
+            (59, 3264, 94), (64, 3360, 190), (59, 3552, 94), (52, 3648, 94), (47, 3744, 94), (36, 3840, 94),
+            (48, 3840, 94), (55, 3936, 94), (60, 4032, 94), (64, 4032, 94), (62, 4128, 190), (60, 4320, 94),
+            (52, 4416, 94), (48, 4512, 94));
+
+    /// <summary>Notes copied from a real file: (pitch, start, length) in that file's own ticks.</summary>
+    private static List<Note> Real(params (int Pitch, long Start, long Length)[] notes) =>
+        notes.Select(note => N(note.Pitch, note.Start, note.Length)).ToList();
 
     private static List<Note> Line(params int[] pitches) =>
         pitches.Select((pitch, i) => N(pitch, i * Tpq, Tpq)).ToList();

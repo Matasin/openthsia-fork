@@ -13,7 +13,7 @@ namespace Openthesia.Core.Midi;
 public static class FingeringAssignments
 {
     /// <summary>Raised whenever the suggestions change, so fingerings saved by an older version are redone.</summary>
-    public const int Version = 5;
+    public const int Version = 6;
 
     private const int MaxFinger = 5;
 
@@ -565,8 +565,17 @@ public static class FingeringAssignments
             for (int j = 0; j < toPitches.Length; j++)
             {
                 bool isThumbHop = fromFingers[i] == 1 && isLifted[i];
-                // A key the block repeats keeps its finger whether or not the block was lifted.
-                bool isLetGo = isReleased[i] || (isBlockLifted && fromPitches[i] != toPitches[j]);
+                // A key the block repeats keeps its finger whether or not the block was lifted. A lifted block
+                // frees the hand, not one finger: the same finger on the next key still breaks a line written
+                // legato into the single key after it, unless it is the thumb leaving the hand to start a new
+                // position (RH down, LH up). A leap, or a new chord struck as a block, may take the same finger.
+                bool isSameFingerOnNewKey = toPitches.Length == 1 && fromFingers[i] == toFingers[j] &&
+                                            fromPitches[i] != toPitches[j] &&
+                                            Math.Abs(toPitches[j] - fromPitches[i]) <= SameFingerReach;
+                bool isThumbLeavingHand = fromFingers[i] == 1 && isSameFingerOnNewKey &&
+                                          (isRightHand ? toPitches[j] < fromPitches[i] : toPitches[j] > fromPitches[i]);
+                bool isLetGo = isReleased[i] || (isBlockLifted && fromPitches[i] != toPitches[j] &&
+                                                 (!isSameFingerOnNewKey || isThumbLeavingHand));
                 if (isChordMove && !isParallelBlock && !isHeld[i] && !isLetGo && !isThumbHop &&
                     IsSlide(fromFingers[i], fromPitches[i], toFingers[j], toPitches[j]))
                 {
