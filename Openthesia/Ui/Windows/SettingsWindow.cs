@@ -175,6 +175,12 @@ public class SettingsWindow : ImGuiWindow
     private void DrawDeviceSettings()
     {
         // One group on the page, so no group heading: the page title already says "Devices".
+        // Input and output side by side where they fit, as Look lays out its groups.
+        SideBySide(IsTwoColumn(ImGui.GetContentRegionAvail().X, FontController.DSF), DrawInputDevice, DrawOutputDevice);
+    }
+
+    private void DrawInputDevice()
+    {
         bool hasInputs = InputDevice.GetDevicesCount() > 0;
 
         ImGui.BeginDisabled(!hasInputs);
@@ -202,17 +208,19 @@ public class SettingsWindow : ImGuiWindow
 
         ImGui.Dummy(new Vector2(0, U(4)));
 
-        ImGui.BeginDisabled(!hasInputs);
-        SettingsCheckbox(VelocityZeroLabel, ref VelocityZeroIsNoteOff,
-            "Turn on if notes stay lit after you let go.");
-        ImGui.EndDisabled();
+        SettingsCheckbox(VelocityZeroLabel, ref VelocityZeroIsNoteOff, VelocityZeroHelper(hasInputs), isDisabled: !hasInputs);
+    }
 
-        ImGui.Dummy(new Vector2(0, U(20)));
+    private static void DrawOutputDevice()
+    {
+        bool hasOutputs = OutputDevice.GetDevicesCount() > 0;
+        // The same test the Sound page warns with, so the two pages cannot disagree about silence.
+        bool isAppSounding = SilenceNotice(CoreSettings.SoundEngine, SoundFontsPaths.Sum(CountSoundFonts), hasOutputDevice: false) == null;
 
-        ImGui.BeginDisabled(OutputDevice.GetDevicesCount() <= 0);
-        if (BeginSettingsCombo("Output device", OutputDeviceLabel(ODevice?.Name)))
+        ImGui.BeginDisabled(!hasOutputs);
+        if (BeginSettingsCombo("Output device", OutputDeviceLabel(ODevice?.Name, isAppSounding)))
         {
-            if (ImGui.Selectable(OutputDeviceLabel(null)))
+            if (ImGui.Selectable(OutputDeviceLabel(null, isAppSounding)))
             {
                 ReleaseOutputDevice();
             }
@@ -228,7 +236,7 @@ public class SettingsWindow : ImGuiWindow
         }
         ImGui.EndDisabled();
 
-        HelperText("Pick your keyboard to hear the piece through its speakers.");
+        HelperText(OutputHelper(hasOutputs, isAppSounding));
     }
 
     /// <summary>
@@ -1225,7 +1233,27 @@ public class SettingsWindow : ImGuiWindow
     public static string InputCheckText(int? lastNote) =>
         lastNote is { } note ? $"Hearing you: {KeysUtils.NameOf(note)}" : "Press any key to test";
 
-    public static string OutputDeviceLabel(string? deviceName) => deviceName ?? "None (the app's own sound)";
+    public static string OutputDeviceLabel(string? deviceName, bool isAppSounding) =>
+        deviceName ?? (isAppSounding ? "None (the app's own sound)" : "None (silent: no sound engine)");
+
+    public static string OutputHelper(bool hasOutputs, bool isAppSounding)
+    {
+        const string SetEngine = "Set a sound engine in Sound to hear the piece without a keyboard.";
+
+        if (!hasOutputs)
+        {
+            const string NoOutput = "No MIDI output found. Plug in your keyboard to send it the piece.";
+            return isAppSounding ? NoOutput : $"{NoOutput} {SetEngine}";
+        }
+
+        return isAppSounding ? "Pick your keyboard to hear the piece through its speakers." : SetEngine;
+    }
+
+    public static string VelocityZeroHelper(bool hasInputs)
+    {
+        const string Helper = "Turn on if notes stay lit after you let go.";
+        return hasInputs ? Helper : $"{Helper} (needs a MIDI keyboard)";
+    }
 
     public static string CurrentHandPresetName(Vector4 left, Vector4 right)
     {
@@ -1356,8 +1384,12 @@ public class SettingsWindow : ImGuiWindow
     /// A checkbox that reads when it is off: a bordered 20 point box, green with a dark tick when on,
     /// and the label and its helper line both part of the click target.
     /// </summary>
-    private static bool SettingsCheckbox(string label, ref bool value, string? helper = null)
+    private static bool SettingsCheckbox(string label, ref bool value, string? helper = null, bool isDisabled = false)
     {
+        // A disabled box keeps full colour so its value stays readable; only the label dims.
+        // ImGui's disabled alpha would take the tick down to about 1.5:1.
+        uint Colour(Vector4 colour) => isDisabled ? ImGui.ColorConvertFloat4ToU32(colour) : Palette.U32(colour);
+
         var drawList = ImGui.GetWindowDrawList();
         var at = ImGui.GetCursorScreenPos();
         float box = U(20);
@@ -1375,8 +1407,10 @@ public class SettingsWindow : ImGuiWindow
         }
 
         var hit = new Vector2(box + gap + MathF.Max(ImGui.CalcTextSize(label).X, helperWidth), lineHeight + helperHeight);
+        ImGui.BeginDisabled(isDisabled);
         bool clicked = ImGui.InvisibleButton($"##check {label}", hit);
         bool isHovered = ImGui.IsItemHovered();
+        ImGui.EndDisabled();
         if (clicked)
             value = !value;
 
@@ -1386,27 +1420,27 @@ public class SettingsWindow : ImGuiWindow
 
         if (value)
         {
-            drawList.AddRectFilled(boxMin, boxMax, Palette.U32(Palette.Clean), radius);
+            drawList.AddRectFilled(boxMin, boxMax, Colour(Palette.Clean), radius);
             var tick = new[]
             {
                 boxMin + new Vector2(box * 0.24f, box * 0.52f),
                 boxMin + new Vector2(box * 0.43f, box * 0.70f),
                 boxMin + new Vector2(box * 0.77f, box * 0.32f),
             };
-            drawList.AddPolyline(ref tick[0], tick.Length, Palette.U32(Palette.OnClean), ImDrawFlags.None, U(2.2f));
+            drawList.AddPolyline(ref tick[0], tick.Length, Colour(Palette.OnClean), ImDrawFlags.None, U(2.2f));
         }
         else
         {
-            drawList.AddRectFilled(boxMin, boxMax, Palette.U32(Palette.Panel), radius);
-            drawList.AddRect(boxMin, boxMax, Palette.U32(isHovered ? CheckboxBorderHover : CheckboxBorder), radius, 0, U(1.5f));
+            drawList.AddRectFilled(boxMin, boxMax, Colour(Palette.Panel), radius);
+            drawList.AddRect(boxMin, boxMax, Colour(isHovered ? CheckboxBorderHover : CheckboxBorder), radius, 0, U(1.5f));
         }
 
-        Cards.Text(new Vector2(at.X + box + gap, at.Y), label, Palette.Text);
+        drawList.AddText(new Vector2(at.X + box + gap, at.Y), Colour(isDisabled ? Palette.Tertiary : Palette.Text), label);
 
         if (helper != null)
         {
             using AutoFont small = new(FontController.GetFontOfSize(15));
-            Cards.Text(new Vector2(at.X + box + gap, at.Y + lineHeight + U(1)), helper, Palette.Tertiary);
+            drawList.AddText(new Vector2(at.X + box + gap, at.Y + lineHeight + U(1)), Colour(Palette.Tertiary), helper);
         }
 
         return clicked;

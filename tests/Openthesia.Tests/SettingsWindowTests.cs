@@ -134,8 +134,8 @@ public class SettingsWindowTests
     [Fact]
     public void Output_none_says_the_app_plays_itself()
     {
-        Assert.Equal("None (the app's own sound)", SettingsWindow.OutputDeviceLabel(null));
-        Assert.Equal("CASIO USB-MIDI", SettingsWindow.OutputDeviceLabel("CASIO USB-MIDI"));
+        Assert.Equal("None (the app's own sound)", SettingsWindow.OutputDeviceLabel(null, isAppSounding: true));
+        Assert.Equal("CASIO USB-MIDI", SettingsWindow.OutputDeviceLabel("CASIO USB-MIDI", isAppSounding: false));
     }
 
     [Fact]
@@ -276,5 +276,42 @@ public class SettingsWindowTests
         {
             System.Globalization.CultureInfo.CurrentCulture = previous;
         }
+    }
+
+    [Fact]
+    public void Output_none_says_silent_when_the_app_has_no_sound()
+    {
+        Assert.Equal("None (silent: no sound engine)", SettingsWindow.OutputDeviceLabel(null, isAppSounding: false));
+    }
+
+    [Fact]
+    public void Output_helper_asks_for_a_keyboard_when_none_is_plugged_in()
+    {
+        Assert.Equal("No MIDI output found. Plug in your keyboard to send it the piece.",
+            SettingsWindow.OutputHelper(hasOutputs: false, isAppSounding: true));
+    }
+
+    [Fact]
+    public void Output_helper_points_to_sound_when_the_app_is_silent()
+    {
+        Assert.Equal("Set a sound engine in Sound to hear the piece without a keyboard.",
+            SettingsWindow.OutputHelper(hasOutputs: true, isAppSounding: false));
+        Assert.Contains("Set a sound engine in Sound",
+            SettingsWindow.OutputHelper(hasOutputs: false, isAppSounding: false));
+    }
+
+    [Fact]
+    public void Output_helper_offers_the_keyboard_when_both_work()
+    {
+        Assert.Equal("Pick your keyboard to hear the piece through its speakers.",
+            SettingsWindow.OutputHelper(hasOutputs: true, isAppSounding: true));
+    }
+
+    [Theory]
+    [InlineData(true, "Turn on if notes stay lit after you let go.")]
+    [InlineData(false, "Turn on if notes stay lit after you let go. (needs a MIDI keyboard)")]
+    public void Velocity_helper_says_why_it_is_off_without_a_keyboard(bool hasInputs, string expected)
+    {
+        Assert.Equal(expected, SettingsWindow.VelocityZeroHelper(hasInputs));
     }
 }
