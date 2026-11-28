@@ -31,21 +31,6 @@ public static class ScreenText
     public static string WeakSpotsIntro(string piece) =>
         $"Bars you keep losing in {piece}. Drilling loops them with a count-in.";
 
-    /// <summary>
-    /// Folder names for the library's folder list: the folder's own name, or its home-relative path
-    /// when another folder has the same name.
-    /// </summary>
-    public static IReadOnlyList<string> FolderLabels(IReadOnlyList<string> folders, string home)
-    {
-        var names = folders.Select(FolderName).ToList();
-
-        return folders.Select((folder, index) =>
-            names.Count(name => string.Equals(name, names[index], StringComparison.OrdinalIgnoreCase)) == 1
-                ? names[index]
-                : home.Length > 0 && folder.StartsWith(home, StringComparison.Ordinal) ? "~" + folder[home.Length..] : folder)
-            .ToList();
-    }
-
     public static string StreakLine(int streakDays, int goal) => streakDays switch
     {
         <= 0 => $"Starts at {goal} min",
@@ -102,6 +87,26 @@ public static class ScreenText
     public static string UnplayedLine(TimeSpan? length) => length is { } known
         ? string.Create(CultureInfo.InvariantCulture, $"Not played yet · {known:m\\:ss}")
         : "Not played yet";
+
+    /// <summary>Where a folder lives: its parent, home-relative when it is under home, "Home folder" when it is home.</summary>
+    public static string FolderParent(string path, string home)
+    {
+        string parent = Path.GetDirectoryName(path.TrimEnd('/', '\\')) ?? string.Empty;
+        if (home.Length > 0 && string.Equals(parent, home.TrimEnd('/', '\\'), StringComparison.Ordinal))
+        {
+            return "Home folder";
+        }
+
+        if (home.Length > 0 && parent.StartsWith(home, StringComparison.Ordinal))
+        {
+            return "~" + parent[home.Length..];
+        }
+
+        return parent;
+    }
+
+    public static string AccuracyRight(float accuracy) =>
+        string.Create(CultureInfo.InvariantCulture, $"{accuracy * 100:0}% right");
 
     /// <summary>The last part of a folder path: the one part that tells two folders apart.</summary>
     public static string FolderName(string path)

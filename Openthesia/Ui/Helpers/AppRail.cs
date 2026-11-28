@@ -114,7 +114,7 @@ public static class AppRail
                 Palette.U32(color), icon);
         }
 
-        using (AutoFont name = new(FontController.GetFontOfSize(13)))
+        using (AutoFont name = new(FontController.GetFontOfSize(15)))
         {
             var labelSize = ImGui.CalcTextSize(label);
             drawList.AddText(new Vector2(origin.X + (size.X - labelSize.X) / 2, origin.Y + size.Y - ImGuiUtils.Scaled(8) - labelSize.Y),

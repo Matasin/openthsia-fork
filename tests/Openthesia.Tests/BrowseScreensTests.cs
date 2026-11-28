@@ -11,9 +11,16 @@ public class BrowseScreensTests
     [Fact]
     public void Micro_labels_are_at_least_twelve_pixels_with_tight_tracking()
     {
-        Assert.True(LabelStyle.Size >= 12);
-        Assert.True(LabelStyle.SmallSize >= 11);
+        // ImGui bakes ascent+descent at the asked size; the em is what reads as "12px".
+        Assert.True(LabelStyle.EmPixels(LabelStyle.Size) >= 12f);
+        Assert.True(LabelStyle.EmPixels(LabelStyle.SmallSize) >= 11f);
         Assert.True(LabelStyle.TrackingEm <= 0.09f, "about 1px at 12px, not the old 0.16em");
+    }
+
+    [Fact]
+    public void A_twelve_pixel_imgui_mono_font_has_a_nine_pixel_em()
+    {
+        Assert.Equal(9.09f, LabelStyle.EmPixels(12), precision: 2);
     }
 
     [Theory]
@@ -287,20 +294,27 @@ public class BrowseScreensTests
         Assert.Equal(expected, RowLayout.CentredLeft(window, column, margin));
     }
 
-    [Fact]
-    public void Folders_with_the_same_name_keep_their_path()
-    {
-        string[] folders = ["/Users/me/Downloads", "/Users/me/midi", "/Volumes/usb/midi"];
-
-        var labels = ScreenText.FolderLabels(folders, "/Users/me");
-
-        Assert.Equal(["Downloads", "~/midi", "/Volumes/usb/midi"], labels);
-    }
-
     [Theory]
     [InlineData("Sadness and Sorrow (Easy)", "Bars you keep losing in Sadness and Sorrow (Easy). Drilling loops them with a count-in.")]
     public void The_weak_spots_header_explains_itself_in_one_sentence(string piece, string expected)
     {
         Assert.Equal(expected, ScreenText.WeakSpotsIntro(piece));
+    }
+
+    [Theory]
+    [InlineData("/Users/me/Music/midi", "/Users/me", "~/Music")]
+    [InlineData("/Volumes/usb/midi", "/Users/me", "/Volumes/usb")]
+    [InlineData("/Users/me/Downloads", "/Users/me", "Home folder")]
+    public void A_folder_shows_where_it_lives_under_its_name(string path, string home, string expected)
+    {
+        Assert.Equal(expected, ScreenText.FolderParent(path, home));
+    }
+
+    [Theory]
+    [InlineData(0.5f, "50% right")]
+    [InlineData(0.8f, "80% right")]
+    public void A_weak_spot_figure_says_it_is_accuracy(float accuracy, string expected)
+    {
+        Assert.Equal(expected, ScreenText.AccuracyRight(accuracy));
     }
 }
