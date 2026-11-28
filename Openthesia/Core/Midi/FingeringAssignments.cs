@@ -114,8 +114,9 @@ public static class FingeringAssignments
 
     /// <param name="isAssisted">Notes no hand plays (assisted or backing); they get 0.</param>
     /// <param name="ticksPerQuarterNote">When known, onsets within a 32nd note form one moment.</param>
+    /// <param name="manualFingers">Fingers the learner wrote (0 = none); they are kept and the rest fit around them.</param>
     public static List<int> Assign(IReadOnlyList<Note> notes, IReadOnlyList<bool> isRightHand,
-        IReadOnlyList<bool>? isAssisted = null, int ticksPerQuarterNote = 0)
+        IReadOnlyList<bool>? isAssisted = null, int ticksPerQuarterNote = 0, IReadOnlyList<int>? manualFingers = null)
     {
         if (notes.Count != isRightHand.Count)
         {
@@ -125,6 +126,11 @@ public static class FingeringAssignments
         if (isAssisted != null && notes.Count != isAssisted.Count)
         {
             throw new ArgumentException("Every note needs an assisted-note assignment.", nameof(isAssisted));
+        }
+
+        if (manualFingers != null && notes.Count != manualFingers.Count)
+        {
+            throw new ArgumentException("Every note needs a manual finger or 0.", nameof(manualFingers));
         }
 
         var fingers = Enumerable.Repeat(0, notes.Count).ToList();
@@ -137,7 +143,7 @@ public static class FingeringAssignments
                 .OrderBy(index => notes[index].Time)
                 .ThenBy(index => notes[index].NoteNumber)
                 .ToList();
-            AssignHand(fingers, Moments(notes, hand, window), isRight, window);
+            AssignHand(fingers, Moments(notes, hand, window), isRight, window, manualFingers);
         }
 
         return fingers;
@@ -168,7 +174,8 @@ public static class FingeringAssignments
         return moments;
     }
 
-    private static void AssignHand(List<int> fingers, List<Moment> moments, bool isRightHand, long window)
+    private static void AssignHand(List<int> fingers, List<Moment> moments, bool isRightHand, long window,
+        IReadOnlyList<int>? manualFingers)
     {
         // A moment with more keys than fingers cannot be fingered; it stays blank and splits the chain.
         int start = 0;
@@ -179,19 +186,22 @@ public static class FingeringAssignments
                 continue;
             }
 
-            AssignChain(fingers, moments.GetRange(start, i - start), isRightHand, window);
+            AssignChain(fingers, moments.GetRange(start, i - start), isRightHand, window, manualFingers);
             start = i + 1;
         }
     }
 
-    private static void AssignChain(List<int> fingers, List<Moment> moments, bool isRightHand, long window)
+    private static void AssignChain(List<int> fingers, List<Moment> moments, bool isRightHand, long window,
+        IReadOnlyList<int>? manualFingers)
     {
         if (moments.Count == 0)
         {
             return;
         }
 
-        var states = moments.Select(moment => Fingerings(moment.Pitches.Length, isRightHand)).ToList();
+        var states = moments
+            .Select(moment => WithManualFingers(Fingerings(moment.Pitches.Length, isRightHand), moment, manualFingers))
+            .ToList();
         var (path, _) = Search(moments, states, isRightHand, window, templates: null);
         var earlierWins = RepeatTemplates(moments, path, window, isLaterPreferred: false);
         if (earlierWins.Any(template => template >= 0))
@@ -273,6 +283,31 @@ public static class FingeringAssignments
         }
 
         return (path, cheapest);
+    }
+
+    /// <summary>
+    /// Only the fingerings that keep the learner's fingers in this moment; all of them when the written fingers
+    /// cannot stand together (two keys on one finger, or out of order), so the moment is still fingered.
+    /// </summary>
+    private static List<int[]> WithManualFingers(List<int[]> fingerings, Moment moment, IReadOnlyList<int>? manualFingers)
+    {
+        if (manualFingers == null)
+        {
+            return fingerings;
+        }
+
+        var written = moment.Notes
+            .Select(key => key.Select(note => manualFingers[note]).FirstOrDefault(finger => finger > 0))
+            .ToArray();
+        if (written.All(finger => finger == 0))
+        {
+            return fingerings;
+        }
+
+        var kept = fingerings
+            .Where(fingering => written.Select((finger, k) => finger == 0 || fingering[k] == finger).All(isKept => isKept))
+            .ToList();
+        return kept.Count > 0 ? kept : fingerings;
     }
 
     /// <summary>Whether a key of moment <paramref name="m"/> is still down when the next moment starts.</summary>

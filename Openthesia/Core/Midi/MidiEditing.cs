@@ -37,6 +37,9 @@ public static class MidiEditing
     {
         EnsureFingers();
         LeftRightData.S_Fingers[noteIndex] = finger;
+
+        // The suggestions around a written finger must lead into and out of it.
+        GenerateAutoFingerings();
     }
 
     public static int GetFinger(int noteIndex)
@@ -69,7 +72,7 @@ public static class MidiEditing
             ? division.TicksPerQuarterNote
             : 0;
         LeftRightData.S_AutoFingers = FingeringAssignments.Assign(MidiFileData.Notes,
-            LeftRightData.S_IsRightNote, isNotPlayed, ticksPerQuarterNote);
+            LeftRightData.S_IsRightNote, isNotPlayed, ticksPerQuarterNote, LeftRightData.S_Fingers);
         LeftRightData.S_AutoFingersVersion = FingeringAssignments.Version;
     }
 

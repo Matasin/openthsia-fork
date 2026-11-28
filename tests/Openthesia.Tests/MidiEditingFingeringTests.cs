@@ -38,6 +38,28 @@ public class MidiEditingFingeringTests
     }
 
     [Fact]
+    public void Setting_a_manual_finger_refits_the_suggestions_around_it()
+    {
+        SetPiece(60, 62, 64);
+        MidiEditing.GenerateAutoFingerings();
+
+        MidiEditing.SetFinger(1, 3);
+
+        Assert.Equal([2, 3, 4], Enumerable.Range(0, MidiFileData.Notes.Count).Select(MidiEditing.GetFinger));
+    }
+
+    [Fact]
+    public void Clearing_a_manual_finger_refits_the_suggestions_without_it()
+    {
+        SetPiece(60, 62, 64);
+        MidiEditing.SetFinger(1, 3);
+
+        MidiEditing.SetFinger(1, 0);
+
+        Assert.Equal([1, 2, 3], Enumerable.Range(0, MidiFileData.Notes.Count).Select(MidiEditing.GetFinger));
+    }
+
+    [Fact]
     public void Generates_fingers_when_a_piece_has_no_saved_suggestions()
     {
         SetPiece(60, 62, 64);

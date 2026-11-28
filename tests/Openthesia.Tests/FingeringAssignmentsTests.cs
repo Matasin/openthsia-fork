@@ -426,6 +426,31 @@ public class FingeringAssignmentsTests
     }
 
     [Fact]
+    public void Fits_the_neighbours_around_a_manual_finger()
+    {
+        // A learner writes 3 on D; the auto fingers around it must lead into and out of that 3.
+        var notes = Phrase(C4, C4 + 2, C4 + 4, C4 + 5, C4 + 7);
+
+        var fingers = FingeringAssignments.Assign(notes, RightHand(notes.Count), manualFingers: [0, 3, 0, 0, 0]);
+
+        // C on 2 leads into it; five keys after a 3 then need one thumb pass.
+        Assert.Equal([2, 3], fingers.Take(2));
+        AssertPlayable(notes, fingers, isRightHand: true);
+    }
+
+    [Fact]
+    public void Keeps_a_manual_finger_that_leaves_no_easy_way_on()
+    {
+        // 5 on C with D and E above forces a crossing; the manual finger still wins.
+        var notes = Phrase(C4, C4 + 2, C4 + 4);
+
+        var fingers = FingeringAssignments.Assign(notes, RightHand(3), manualFingers: [5, 0, 0]);
+
+        Assert.Equal(5, fingers[0]);
+        Assert.All(fingers, finger => Assert.InRange(finger, 1, 5));
+    }
+
+    [Fact]
     public void Fingers_a_five_thousand_note_piece_quickly()
     {
         var random = new Random(7);
