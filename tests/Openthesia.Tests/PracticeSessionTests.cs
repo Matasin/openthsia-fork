@@ -224,6 +224,28 @@ public class PracticeSessionTests
         Assert.Equal([62], session.KeysNeedingRestrike);
     }
 
+    /// <summary>
+    /// A hand that reaches its next chord while the piece is still on the one before is prepared,
+    /// not cheating. Refusing those fingers asks the player to lift the whole hand and put it back
+    /// down on the same keys, which is not what playing the passage looks like.
+    /// </summary>
+    [Fact]
+    public void A_chord_reached_for_during_the_chord_before_answers_when_it_arrives()
+    {
+        var session = SessionOf(Note(60, 1), Note(64, 2), Note(67, 2));
+        var keyboard = new FakeKeyboard();
+
+        keyboard.Strike(60);
+        Assert.False(session.Tick(1, keyboard.Take(), NoHold).IsBlocked);
+
+        // Fingers put down on the next chord while this one is still the present.
+        keyboard.Strike(64, 67);
+        Assert.False(session.Tick(1.5, keyboard.Take(), NoHold).IsBlocked);
+
+        Assert.False(session.Tick(2, keyboard.Take(), NoHold).IsBlocked);
+        Assert.True(session.IsFinished);
+    }
+
     [Fact]
     public void Seeking_forgets_the_notes_it_skipped()
     {

@@ -3,14 +3,14 @@ using Melanchall.DryWetMidi.Interaction;
 namespace Openthesia.Core.Midi;
 
 /// <summary>
-/// Keeps the practice session in step with the part the player has selected. Which notes are owed
-/// depends on the practice channel, the silenced channels and the two hand toggles, and all three
-/// change while a piece is open, so the session is rebuilt whenever the selection behind it moves.
+/// Keeps the practice session in step with the parts the player has selected. Which notes are owed
+/// depends on the practice channels and the two hand toggles, and both change while a piece is open,
+/// so the session is rebuilt whenever the selection behind it moves.
 /// </summary>
 public static class PracticePlan
 {
     private readonly record struct Selection(
-        int PracticeChannel, int MutedChannels, bool LeftHand, bool RightHand, int NoteCount);
+        int PracticeChannelsMask, bool LeftHand, bool RightHand, int NoteCount);
 
     private static PracticeSession? _session;
     private static Selection _builtFor;
@@ -35,23 +35,14 @@ public static class PracticePlan
 
     private static Selection CurrentSelection()
     {
-        int mutedChannels = 0;
-        foreach (var channel in MidiChannels.Channels)
-        {
-            if (MidiChannels.IsMuted(channel.Channel))
-            {
-                mutedChannels |= 1 << channel.Channel;
-            }
-        }
-
-        return new Selection(MidiChannels.PracticeChannel, mutedChannels,
+        return new Selection(MidiChannels.PracticeChannelsMask,
             ScreenCanvasControls.LeftHandActive, ScreenCanvasControls.RightHandActive,
             MidiFileData.Notes.Count);
     }
 
     /// <summary>
-    /// The notes the player is answering for: the practice part, audible, on a hand that is switched
-    /// on. Everything else in the file is backing, which is heard but never waited for.
+    /// The notes the player is answering for: selected parts on a hand that is switched on.
+    /// Everything else in the file is backing, which is heard but never waited for.
     /// </summary>
     private static IEnumerable<PracticeNote> NotesOwed()
     {
@@ -61,7 +52,7 @@ public static class PracticePlan
         for (int index = 0; index < notes.Count; index++)
         {
             var note = notes[index];
-            if (!MidiChannels.IsPractice(note.Channel) || MidiChannels.IsMuted(note.Channel))
+            if (MidiFileData.IsAssisted(index) || !MidiChannels.IsPractice(note.Channel))
             {
                 continue;
             }

@@ -234,7 +234,7 @@ public sealed class PracticeSession
             }
 
             if (!_struckAt.TryGetValue(note.NoteNumber, out var struck) || struck.Strike != strike
-                || struck.At < chord.StartSeconds - AnticipationSeconds)
+                || struck.At < EarliestStrikeAnswering(chord))
             {
                 continue; // struck before the note was anywhere near due, or before practice began
             }
@@ -242,6 +242,24 @@ public sealed class PracticeSession
             _spentStrike[note.NoteNumber] = strike;
             _answered.Add(note.NoteNumber);
         }
+    }
+
+    /// <summary>
+    /// How long ago a strike may have been made and still answer this chord.
+    ///
+    /// A finger put on a key while the piece was still on the chord before is prepared, not early —
+    /// the piece has not moved on since, and asking for that finger to be lifted and put back down
+    /// is not something the music says. Anything struck before that belongs to an earlier part of
+    /// the piece, so a hand laid flat across the keyboard still only ever buys itself one chord.
+    ///
+    /// Never narrower than the breath a note may be struck early by, which a rolled chord needs:
+    /// its own notes are written only a few milliseconds apart.
+    /// </summary>
+    private double EarliestStrikeAnswering(Chord chord)
+    {
+        double breath = chord.StartSeconds - AnticipationSeconds;
+
+        return _cursor > 0 ? Math.Min(_chords[_cursor - 1].StartSeconds, breath) : breath;
     }
 
     private void RecordAwaited(Chord chord, KeyboardSnapshot keyboard)

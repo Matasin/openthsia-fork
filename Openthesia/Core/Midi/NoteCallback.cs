@@ -19,6 +19,11 @@ public static class NoteCallback
         {
             foreach (var index in indices)
             {
+                if (MidiFileData.IsAssisted(index))
+                {
+                    continue;
+                }
+
                 // Mute if the corresponding hand is inactive
                 if (LeftRightData.S_IsRightNote[index] && !ScreenCanvasControls.RightHandActive ||
                     !LeftRightData.S_IsRightNote[index] && !ScreenCanvasControls.LeftHandActive)

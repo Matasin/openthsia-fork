@@ -625,12 +625,19 @@ public class ModeSelectionWindow : ImGuiWindow
         ScreenCanvasControls.SetLearningMode(learningMode);
         ScreenCanvasControls.SetEditMode(editMode);
 
-        LeftRightData.S_IsRightNote = CoreSettings.AutoHandSplit
-            ? HandSplitter.Split(MidiFileData.Notes, MidiFileData.NoteTracks)
-            : Enumerable.Repeat(true, MidiFileData.Notes.Count).ToList();
+        if (CoreSettings.AutoHandSplit)
+        {
+            HandAssignments.ApplyAutoSplit();
+        }
+        else
+        {
+            LeftRightData.S_IsRightNote = Enumerable.Repeat(true, MidiFileData.Notes.Count).ToList();
+            HandAssignments.ClearAssists();
+        }
 
         MidiEditing.ReadData(); // a hands file the user saved overrides the guess
         MidiEditing.EnsureFingers();
+        MidiEditing.EnsureAutoFingerings();
         PracticeStats.Reset();
         PracticePlan.Invalidate();
         SectionGrades.LoadFrom(ScoreBook.RunsFor(MidiFileData.FilePath));

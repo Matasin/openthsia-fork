@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
-    <Nullable>disable</Nullable>
+    <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
@@ -12,9 +12,12 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../Openthesia/Core/Midi/HandSplitter.cs" Link="HandSplitter.cs" />
+    <Compile Include="../../Openthesia/Core/Midi/AssistedNotes.cs" Link="AssistedNotes.cs" />
     <Compile Include="../../Openthesia/Core/Midi/PedalHolds.cs" Link="PedalHolds.cs" />
+    <Compile Include="../../Openthesia/Core/Midi/DoubledNotes.cs" Link="DoubledNotes.cs" />
     <Compile Include="../../Openthesia/Core/Midi/MidiChannels.cs" Link="MidiChannels.cs" />
     <Compile Include="../../Openthesia/Core/Midi/GeneralMidi.cs" Link="GeneralMidi.cs" />
     <Compile Include="../../Openthesia/Core/Midi/SectionDetector.cs" Link="SectionDetector.cs" />
+    <Compile Include="../../Openthesia/Core/Midi/PianoPartExtractor.cs" Link="PianoPartExtractor.cs" />
   </ItemGroup>
 </Project>

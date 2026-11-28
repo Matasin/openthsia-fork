@@ -191,7 +191,7 @@ cd ~/openthesia-fork/tools/midicheck && dotnet run -c Release
 
 | Feature | Notes |
 | --- | --- |
-| Automatic hand separation | `HandSplitter` guesses left/right on load: by track or channel when a file has exactly two voices whose registers are far enough apart, otherwise a k-means split of the register. On by default (Settings → PLAYBACK). A saved hands file always wins; edit mode has a wand button to re-run it. |
+| Automatic hand separation | `HandSplitter` guesses left/right on load: separate tracks win when a file provides two voices far enough apart; a single-track part uses a bounded whole-piece search over playable chord cuts. The search penalises held-note overreach, crossings, large jumps and figures changing hands instead of committing greedily at each onset. If an onset itself needs a third hand, its minimum inner harmony becomes faint assisted backing: it still sounds but is not required in practice. On by default (Settings → PLAYBACK). A saved hands file always wins; edit mode has a wand button to re-run it. |
 | Per-channel muting | The playback screen lists the channels the file actually uses, named from their program change (`Drums`, `Electric Bass (finger)`, …). Muted channels are neither played nor drawn, and muting re-runs the hand split over what is left — which is what turns a full arrangement into a two-hand piano part. A file written on one channel keeps the row, naming the one instrument it holds, rather than hiding a setting that looks lost. |
 | Recent files | Remembered across runs and listed first in the browser. |
 | Browser rework | Folder shown per row, cached folder scan instead of a filesystem hit every frame, empty and no-match states. |
@@ -234,7 +234,7 @@ dotnet test tests/Openthesia.Tests/Openthesia.Tests.csproj
 | Mouse cursor does not change shape | upstream already gated cursor updates to Windows |
 | Finder “Open With” does not pass the file | macOS delivers documents via an Apple Event, which SDL2 does not forward to argv; use `open -a Openthesia --args file.mid` |
 | First scan of Documents/Downloads prompts | macOS TCC; denied folders render as empty instead of crashing |
-| Hand separation is a guess | Files that are not written as two voices fall back to a register split; edit mode overrides it and the result is saved per file |
+| Hand separation is a guess | Single-track files have no hand metadata. The search chooses the lowest-cost playable path; when an onset needs a third hand, it protects the bass and top voice and turns the unreachable inner notes into audible assist. Edit mode overrides the hand choices and saves them per file. |
 
 ## Helper projects (verification only, outside the repo)
 

@@ -2,6 +2,8 @@ using Melanchall.DryWetMidi.Interaction;
 
 namespace Openthesia.Core.Midi;
 
+public sealed record HandSplitResult(List<bool> IsRightHand, List<bool> IsAssisted);
+
 /// <summary>
 /// Guesses which notes belong to the right hand so a file is usable without hand-editing it first.
 /// Whatever it produces is only a starting point — edit mode still overrides it, and a saved
@@ -12,8 +14,8 @@ public static class HandSplitter
     /// <summary>Two voices whose registers overlap this closely are not a hand separation.</summary>
     private const float MinimumMeanPitchGap = 4f;
 
-    /// <summary>Widest interval one hand is asked to cover, an octave plus a major second.</summary>
-    public const int MaxHandSpan = 14;
+    /// <summary>Widest interval one hand is asked to cover without assistance.</summary>
+    public const int MaxHandSpan = 12;
 
     /// <summary>
     /// Smallest gap inside a chord that can be two voices rather than one hand's harmony. Thirds,
@@ -22,61 +24,83 @@ public static class HandSplitter
     /// </summary>
     private const int TwoVoiceGap = 7;
 
-    /// <summary>How fast a hand's centre follows what it has just played.</summary>
-    private const float AnchorFollow = 0.4f;
+    /// <summary>Paths retained after every onset, enough to look ahead without exponential growth.</summary>
+    private const int BeamWidth = 96;
 
-    /// <summary>A hand has five fingers, so only the last five notes it took can still pin it.</summary>
-    private const int MaxHeldPerHand = 5;
+    /// <summary>Physical impossibility must dominate movement and colour-stability preferences.</summary>
+    private const double InvalidHandPositionCost = 1_000_000;
 
-    public static List<bool> Split(IReadOnlyList<Note> notes, IReadOnlyList<int> noteTracks)
+    private const double FigureHandChangeCost = 24;
+    private const double SmallGapSplitCost = 30;
+
+    private readonly record struct HeldNote(int Pitch, long End, bool IsRightHand);
+
+    private sealed record SplitState(
+        double Cost,
+        IReadOnlyList<HeldNote> HeldNotes,
+        float LeftPosition,
+        float RightPosition,
+        sbyte[] LastHandByPitch,
+        SplitState Previous,
+        int LeftNoteCount);
+
+    public static List<bool> Split(IReadOnlyList<Note> notes, IReadOnlyList<int> noteTracks) =>
+        SplitPracticedNotes(notes, noteTracks);
+
+    /// <summary>
+    /// Separates the playable notes and marks the few inner notes a two-hand arrangement cannot
+    /// physically cover. Assisted notes keep sounding as the MIDI's accompaniment.
+    /// </summary>
+    public static HandSplitResult SplitPlayable(IReadOnlyList<Note> notes, IReadOnlyList<int> noteTracks)
+    {
+        var isAssisted = AssistedNotes.Find(notes);
+        return new HandSplitResult(SplitPracticedNotes(notes, noteTracks), isAssisted);
+    }
+
+    private static List<bool> SplitPracticedNotes(IReadOnlyList<Note> notes, IReadOnlyList<int> noteTracks)
     {
         var hands = Enumerable.Repeat(true, notes.Count).ToList();
 
-        /* Hands only mean anything inside one instrument. Splitting a bass line, a violin and a
-           piano part together drags the boundary somewhere none of them is actually played, and
-           the piano's own left hand ends up coloured as the right. Muted channels take no part
-           either, since they are neither heard nor drawn. */
-        var byChannel = new Dictionary<int, List<int>>();
+        /* The selected parts are what one player has chosen to perform. Keeping MIDI channels apart
+           would turn a left-hand channel and a right-hand channel into two separate players. */
+        var practiceIndices = new List<int>();
         for (int i = 0; i < notes.Count; i++)
         {
             /* Only the part being practised gets hands. Backing instruments are drawn as backing,
                and splitting them would drag the hand centres somewhere the piano is never played. */
-            if (MidiChannels.IsMuted(notes[i].Channel) || !MidiChannels.IsPractice(notes[i].Channel))
+            if (!MidiChannels.IsPractice(notes[i].Channel))
             {
                 continue;
             }
 
-            int channel = notes[i].Channel;
-            if (!byChannel.TryGetValue(channel, out var indices))
-            {
-                byChannel[channel] = indices = new List<int>();
-            }
-            indices.Add(i);
+            practiceIndices.Add(i);
         }
 
-        foreach (var indices in byChannel.Values)
+        if (practiceIndices.Count == 0)
         {
-            var channelNotes = indices.Select(i => notes[i]).ToList();
+            return hands;
+        }
 
-            // A part that fits under one hand is one hand, however its notes happen to cluster.
-            int range = channelNotes.Max(note => (int)note.NoteNumber)
-                        - channelNotes.Min(note => (int)note.NoteNumber);
-            if (range <= MaxHandSpan)
-            {
-                continue;
-            }
+        var practiceNotes = practiceIndices.Select(i => notes[i]).ToList();
 
-            var channelTracks = noteTracks.Count == notes.Count
-                ? indices.Select(i => noteTracks[i]).ToList()
-                : [];
+        // A part that fits under one hand is one hand, however its notes happen to cluster.
+        int range = practiceNotes.Max(note => (int)note.NoteNumber)
+                    - practiceNotes.Min(note => (int)note.NoteNumber);
+        if (range <= MaxHandSpan)
+        {
+            return hands;
+        }
 
-            var split = SplitByGroup(channelNotes, channelTracks)
-                        ?? SplitByVoiceLeading(channelNotes);
+        var practiceTracks = noteTracks.Count == notes.Count
+            ? practiceIndices.Select(i => noteTracks[i]).ToList()
+            : [];
 
-            for (int i = 0; i < indices.Count; i++)
-            {
-                hands[indices[i]] = split[i];
-            }
+        var split = SplitByGroup(practiceNotes, practiceTracks)
+                    ?? SplitByVoiceLeading(practiceNotes);
+
+        for (int i = 0; i < practiceIndices.Count; i++)
+        {
+            hands[practiceIndices[i]] = split[i];
         }
 
         return hands;
@@ -120,14 +144,13 @@ public static class HandSplitter
     }
 
     /// <summary>
-    /// Walks the piece in time and keeps a moving centre for each hand. A single register boundary
-    /// for the whole piece cannot follow an accompaniment that climbs into the melody's range, and
-    /// it cannot split an octave doubling, which is what leaves four notes stacked in one hand.
+    /// Searches through complete hand paths instead of committing at each onset. Keeping several
+    /// paths lets a middle note move to the hand that leaves the other one free for what follows.
+    /// Held notes, hand movement, crossings and figure stability all contribute to the path cost.
     /// </summary>
     private static List<bool> SplitByVoiceLeading(IReadOnlyList<Note> notes)
     {
         var seed = SplitByPitch(notes);
-        var hands = new bool[notes.Count];
 
         var rightSeed = notes.Where((_, i) => seed[i]).Select(n => (float)n.NoteNumber).ToList();
         var leftSeed = notes.Where((_, i) => !seed[i]).Select(n => (float)n.NoteNumber).ToList();
@@ -138,243 +161,168 @@ public static class HandSplitter
             return seed;
         }
 
-        float rightAnchor = rightSeed.Average();
-        float leftAnchor = leftSeed.Average();
-
         var byOnset = Enumerable.Range(0, notes.Count)
             .GroupBy(i => notes[i].Time)
-            .OrderBy(group => group.Key);
+            .OrderBy(group => group.Key)
+            .Select(group => group.OrderBy(i => notes[i].NoteNumber).ToList())
+            .ToList();
 
-        // What each hand is still holding down, which is what limits where it can reach next.
-        var rightHeld = new List<(int Pitch, long End)>();
-        var leftHeld = new List<(int Pitch, long End)>();
-
-        /* Where each hand last actually played. The anchors are seeded from the whole piece, so a
-           piece that opens far from its own average starts with both of them in the wrong place —
-           this one opens with the left hand a fifth above its seeded centre. What a hand has just
-           played is better evidence of where it is than an average of the page. */
-        float? leftLast = null;
-        float? rightLast = null;
-
-        // The hand a figure was played with last time, so repeats of a bar keep their colour.
-        var lastHandOfFigure = new Dictionary<int, bool>();
-
-        foreach (var onset in byOnset)
+        var states = new List<SplitState>
         {
-            long time = onset.Key;
-            rightHeld.RemoveAll(held => held.End <= time);
-            leftHeld.RemoveAll(held => held.End <= time);
+            new(0, [], leftSeed.Average(), rightSeed.Average(), new sbyte[128], null!, 0),
+        };
 
-            var chord = onset.OrderBy(i => notes[i].NoteNumber).ToList();
-            int lowest = notes[chord[0]].NoteNumber;
-            int highest = notes[chord[^1]].NoteNumber;
+        foreach (var chord in byOnset)
+        {
+            long time = notes[chord[0]].Time;
+            var nextStates = new List<SplitState>();
+            var candidateLeftCounts = CandidateLeftCounts(notes, chord);
 
-            if (highest - lowest > MaxHandSpan)
+            foreach (var state in states)
             {
-                // Too wide for one hand, so it has to be two, cut where the harder half is easiest.
-                int cut = BestSplitPoint(notes, chord);
-                for (int i = 0; i < chord.Count; i++)
-                {
-                    hands[chord[i]] = i > cut;
-                }
-            }
-            else if (TrySplitTwoVoices(notes, chord, hands, leftHeld, rightHeld,
-                         leftLast ?? leftAnchor, rightLast ?? rightAnchor))
-            {
-                // Two voices meeting inside one hand's reach, each already assigned to its own hand.
-            }
-            else
-            {
-                /* A note starting while the other hand still holds something far away is the common
-                   case here — a bass note under a melody that enters half a beat later. Judging it
-                   by pitch alone hands both to the same hand and asks for a reach nobody has. */
-                int spanIfRight = SpanWith(rightHeld, lowest, highest);
-                int spanIfLeft = SpanWith(leftHeld, lowest, highest);
-                bool rightReaches = spanIfRight <= MaxHandSpan;
-                bool leftReaches = spanIfLeft <= MaxHandSpan;
+                var heldNotes = state.HeldNotes.Where(held => held.End > time).ToList();
 
-                float centre = (lowest + highest) / 2f;
-                bool isRight;
-
-                if (rightReaches != leftReaches)
+                foreach (int leftCount in candidateLeftCounts)
                 {
-                    isRight = rightReaches;
-                }
-                else if (!rightReaches)
-                {
-                    /* Neither hand reaches, which happens under a pedalled chord. Comparing the
-                       resulting spans just follows whichever hand happens to hold less and makes the
-                       colours flicker, so fall back to which hand this register belongs to. */
-                    isRight = IsNearerRight(centre, leftLast ?? leftAnchor, rightLast ?? rightAnchor);
-                }
-                else if (lastHandOfFigure.TryGetValue(lowest, out bool previousHand))
-                {
-                    isRight = previousHand;
-                }
-                else
-                {
-                    isRight = IsNearerRight(centre, leftLast ?? leftAnchor, rightLast ?? rightAnchor);
-                }
-
-                lastHandOfFigure[lowest] = isRight;
-
-                foreach (var i in chord)
-                {
-                    hands[i] = isRight;
+                    nextStates.Add(ExtendState(notes, chord, state, heldNotes, leftCount));
                 }
             }
 
-            foreach (var i in chord)
-            {
-                var held = hands[i] ? rightHeld : leftHeld;
-                held.Add((notes[i].NoteNumber, notes[i].EndTime));
+            states = nextStates
+                .OrderBy(state => state.Cost)
+                .Take(BeamWidth)
+                .ToList();
+        }
 
-                // Keeping every ringing note would let one pedalled bass pin a hand for a whole page.
-                if (held.Count > MaxHeldPerHand)
-                {
-                    held.RemoveAt(0);
-                }
+        var best = states[0];
+        var hands = new bool[notes.Count];
+        for (int onsetIndex = byOnset.Count - 1; onsetIndex >= 0; onsetIndex--)
+        {
+            var chord = byOnset[onsetIndex];
+            for (int noteIndex = 0; noteIndex < chord.Count; noteIndex++)
+            {
+                hands[chord[noteIndex]] = noteIndex >= best.LeftNoteCount;
             }
 
-            UpdateAnchor(notes, chord, hands, isRightHand: true, ref rightAnchor);
-            UpdateAnchor(notes, chord, hands, isRightHand: false, ref leftAnchor);
-            UpdateLast(notes, chord, hands, isRightHand: true, ref rightLast);
-            UpdateLast(notes, chord, hands, isRightHand: false, ref leftLast);
+            best = best.Previous;
         }
 
         return hands.ToList();
     }
 
     /// <summary>
-    /// Splits a chord narrow enough for one hand when it is really two voices meeting in the middle.
-    ///
-    /// Without this, a chord inside one hand's reach went to one hand whole, so an accompaniment note
-    /// and a melody note a sixth apart were played by the same hand while the notes either side of
-    /// them stayed in different ones. On a piece written as a single track that is most of the piece:
-    /// the file the check was tuned against had the left hand asked to span three octaves at once.
-    ///
-    /// Only two things make it a split: a gap inside the chord too wide to be one hand's harmony, and
-    /// the two hands already sitting either side of that gap.
+    /// Hands do not cross inside one strike, so every candidate is one cut through its sorted notes.
+    /// Reject a cut that over-stretches a hand when a playable one exists. If the MIDI's chord is
+    /// impossible under every cut, retain only those with the smallest worst reach.
     /// </summary>
-    private static bool TrySplitTwoVoices(IReadOnlyList<Note> notes, List<int> chord, bool[] hands,
-        List<(int Pitch, long End)> leftHeld, List<(int Pitch, long End)> rightHeld,
-        float leftAnchor, float rightAnchor)
+    private static List<int> CandidateLeftCounts(IReadOnlyList<Note> notes, List<int> chord)
     {
-        if (chord.Count < 2)
+        var candidates = Enumerable.Range(0, chord.Count + 1)
+            .Where(leftCount => leftCount == 0 || leftCount == chord.Count ||
+                                notes[chord[leftCount - 1]].NoteNumber != notes[chord[leftCount]].NoteNumber)
+            .Select(leftCount => (LeftCount: leftCount, WorstSpan: Math.Max(
+                SpanOf(notes, chord.Take(leftCount)),
+                SpanOf(notes, chord.Skip(leftCount)))))
+            .ToList();
+
+        int bestWorstSpan = candidates.Min(candidate => candidate.WorstSpan);
+        int allowedSpan = bestWorstSpan <= MaxHandSpan ? MaxHandSpan : bestWorstSpan;
+
+        return candidates
+            .Where(candidate => candidate.WorstSpan <= allowedSpan)
+            .Select(candidate => candidate.LeftCount)
+            .ToList();
+    }
+
+    private static int SpanOf(IReadOnlyList<Note> notes, IEnumerable<int> indices)
+    {
+        var pitches = indices.Select(index => (int)notes[index].NoteNumber).ToList();
+        return pitches.Count > 1 ? pitches[^1] - pitches[0] : 0;
+    }
+
+    private static SplitState ExtendState(IReadOnlyList<Note> notes, List<int> chord,
+        SplitState previous, List<HeldNote> heldNotes, int leftCount)
+    {
+        var nextHeld = new List<HeldNote>(heldNotes);
+        var leftPitches = heldNotes.Where(note => !note.IsRightHand).Select(note => note.Pitch).ToList();
+        var rightPitches = heldNotes.Where(note => note.IsRightHand).Select(note => note.Pitch).ToList();
+        var newLeft = new List<int>();
+        var newRight = new List<int>();
+        var lastHandByPitch = (sbyte[])previous.LastHandByPitch.Clone();
+        double cost = previous.Cost;
+
+        for (int noteIndex = 0; noteIndex < chord.Count; noteIndex++)
         {
-            return false;
+            var note = notes[chord[noteIndex]];
+            bool isRightHand = noteIndex >= leftCount;
+            var pitches = isRightHand ? rightPitches : leftPitches;
+            var newPitches = isRightHand ? newRight : newLeft;
+            sbyte hand = isRightHand ? (sbyte)2 : (sbyte)1;
+
+            pitches.Add(note.NoteNumber);
+            newPitches.Add(note.NoteNumber);
+            nextHeld.Add(new HeldNote(note.NoteNumber, note.EndTime, isRightHand));
+
+            if (lastHandByPitch[note.NoteNumber] != 0 && lastHandByPitch[note.NoteNumber] != hand)
+            {
+                cost += FigureHandChangeCost;
+            }
+            lastHandByPitch[note.NoteNumber] = hand;
         }
 
-        int cut = -1;
-        int widestGap = 0;
-        for (int i = 0; i < chord.Count - 1; i++)
+        cost += HandSpanCost(leftPitches);
+        cost += HandSpanCost(rightPitches);
+        cost += CrossingCost(leftPitches, rightPitches);
+
+        float leftPosition = previous.LeftPosition;
+        if (newLeft.Count > 0)
         {
-            int gap = notes[chord[i + 1]].NoteNumber - notes[chord[i]].NoteNumber;
-            if (gap > widestGap)
+            float newPosition = (float)newLeft.Average();
+            cost += Math.Pow(newPosition - previous.LeftPosition, 2);
+            leftPosition = newPosition;
+        }
+
+        float rightPosition = previous.RightPosition;
+        if (newRight.Count > 0)
+        {
+            float newPosition = (float)newRight.Average();
+            cost += Math.Pow(newPosition - previous.RightPosition, 2);
+            rightPosition = newPosition;
+        }
+
+        if (leftCount > 0 && leftCount < chord.Count)
+        {
+            int gap = notes[chord[leftCount]].NoteNumber - notes[chord[leftCount - 1]].NoteNumber;
+            if (gap < TwoVoiceGap)
             {
-                widestGap = gap;
-                cut = i;
+                cost += (TwoVoiceGap - gap) * SmallGapSplitCost;
             }
         }
 
-        if (widestGap < TwoVoiceGap)
-        {
-            return false; // a shape one hand plays, not two voices
-        }
-
-        float lowerCentre = (float)chord.Take(cut + 1).Average(i => (int)notes[i].NoteNumber);
-        float upperCentre = (float)chord.Skip(cut + 1).Average(i => (int)notes[i].NoteNumber);
-
-        bool eachBelongsToItsOwnHand =
-            Math.Abs(lowerCentre - leftAnchor) < Math.Abs(lowerCentre - rightAnchor) &&
-            Math.Abs(upperCentre - rightAnchor) < Math.Abs(upperCentre - leftAnchor);
-        if (!eachBelongsToItsOwnHand)
-        {
-            return false;
-        }
-
-        int lowest = notes[chord[0]].NoteNumber;
-        int highest = notes[chord[^1]].NoteNumber;
-        if (SpanWith(leftHeld, lowest, notes[chord[cut]].NoteNumber) > MaxHandSpan ||
-            SpanWith(rightHeld, notes[chord[cut + 1]].NoteNumber, highest) > MaxHandSpan)
-        {
-            return false; // one of the hands could not hold its half along with what it already has
-        }
-
-        for (int i = 0; i < chord.Count; i++)
-        {
-            hands[chord[i]] = i > cut;
-        }
-
-        return true;
+        return new SplitState(cost, nextHeld, leftPosition, rightPosition, lastHandByPitch,
+            previous, leftCount);
     }
 
-    /// <summary>Interval a hand would have to cover to add this chord to what it already holds.</summary>
-    private static int SpanWith(List<(int Pitch, long End)> held, int lowest, int highest)
+    private static double HandSpanCost(List<int> pitches)
     {
-        foreach (var (pitch, _) in held)
+        if (pitches.Count < 2)
         {
-            lowest = Math.Min(lowest, pitch);
-            highest = Math.Max(highest, pitch);
+            return 0;
         }
 
-        return highest - lowest;
+        int excess = pitches.Max() - pitches.Min() - MaxHandSpan;
+        return excess > 0 ? InvalidHandPositionCost * excess * excess : 0;
     }
 
-    /// <summary>
-    /// Index after which the chord is handed to the right hand. A rolled or pedalled chord can be
-    /// too wide for any clean cut, so the cut that leaves the harder half smallest is taken rather
-    /// than giving up and dropping everything but the bottom note into one hand.
-    /// </summary>
-    private static int BestSplitPoint(IReadOnlyList<Note> notes, List<int> chord)
+    private static double CrossingCost(List<int> leftPitches, List<int> rightPitches)
     {
-        int best = 0;
-        int bestWorstHalf = int.MaxValue;
-        int bestGap = -1;
-
-        for (int i = 0; i < chord.Count - 1; i++)
+        if (leftPitches.Count == 0 || rightPitches.Count == 0)
         {
-            int lowSpan = notes[chord[i]].NoteNumber - notes[chord[0]].NoteNumber;
-            int highSpan = notes[chord[^1]].NoteNumber - notes[chord[i + 1]].NoteNumber;
-            int worstHalf = Math.Max(lowSpan, highSpan);
-            int gap = notes[chord[i + 1]].NoteNumber - notes[chord[i]].NoteNumber;
-
-            if (worstHalf < bestWorstHalf || (worstHalf == bestWorstHalf && gap > bestGap))
-            {
-                bestWorstHalf = worstHalf;
-                bestGap = gap;
-                best = i;
-            }
+            return 0;
         }
 
-        return best;
-    }
-
-    private static bool IsNearerRight(float pitch, float leftAt, float rightAt) =>
-        Math.Abs(pitch - rightAt) <= Math.Abs(pitch - leftAt);
-
-    /// <summary>Where a hand played this onset, kept only if it played at all.</summary>
-    private static void UpdateLast(IReadOnlyList<Note> notes, List<int> chord, bool[] hands,
-        bool isRightHand, ref float? last)
-    {
-        var assigned = chord.Where(i => hands[i] == isRightHand).ToList();
-        if (assigned.Count > 0)
-        {
-            last = (float)assigned.Average(i => (int)notes[i].NoteNumber);
-        }
-    }
-
-    private static void UpdateAnchor(IReadOnlyList<Note> notes, List<int> chord, bool[] hands,
-        bool isRightHand, ref float anchor)
-    {
-        var assigned = chord.Where(i => hands[i] == isRightHand).ToList();
-        if (assigned.Count == 0)
-        {
-            return;
-        }
-
-        float mean = (float)assigned.Average(i => (int)notes[i].NoteNumber);
-        anchor = anchor * (1 - AnchorFollow) + mean * AnchorFollow;
+        int crossing = leftPitches.Max() - rightPitches.Min();
+        return crossing > 0 ? InvalidHandPositionCost * crossing * crossing : 0;
     }
 
     /// <summary>

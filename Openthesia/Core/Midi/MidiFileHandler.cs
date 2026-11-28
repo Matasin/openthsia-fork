@@ -37,9 +37,14 @@ public static class MidiFileHandler
             .ThenBy(entry => entry.note.NoteNumber)
             .ToList();
 
-        MidiFileData.Notes = tracked.Select(entry => entry.note).ToList();
-        MidiFileData.NoteTracks = tracked.Select(entry => entry.trackIndex).ToList();
+        // A key written twice at the same moment is one key struck once, however the file says it.
+        var kept = DoubledNotes.KeptIndices(tracked.Select(entry => entry.note).ToList());
+
+        MidiFileData.Notes = kept.Select(index => tracked[index].note).ToList();
+        MidiFileData.NoteTracks = kept.Select(index => tracked[index].trackIndex).ToList();
+        PedalHolds.TrimRetriggeredKeys(MidiFileData.Notes);
         PedalHolds.Trim(MidiFileData.Notes, MidiFileData.TempoMap);
+        MidiFileData.RefreshRetriggeredNoteEnds();
         MidiChannels.Analyze(midiFile, MidiFileData.Notes);
 
         var practicePart = MidiFileData.Notes
@@ -59,8 +64,9 @@ public static class MidiFileHandler
             PlaybackCurrentTimeWatcher.Instance.RemovePlayback(MidiPlayer.Playback);
         }
 
+        var playbackMidi = PlaybackMidi.Create(midiFile);
         MidiPlayer.Playback = DevicesManager.ODevice != null
-            ? midiFile.GetPlayback(DevicesManager.ODevice) : midiFile.GetPlayback();
+            ? playbackMidi.GetPlayback(DevicesManager.ODevice) : playbackMidi.GetPlayback();
 
         MidiPlayer.Playback.TrackNotes = true;
         MidiPlayer.Playback.TrackProgram = true;

@@ -18,20 +18,53 @@ public static class MidiEditing
 
     public static int GetFinger(int noteIndex)
     {
-        var fingers = LeftRightData.S_Fingers;
-        return noteIndex >= 0 && noteIndex < fingers.Count ? fingers[noteIndex] : 0;
+        if (noteIndex < 0 || noteIndex >= LeftRightData.S_Fingers.Count)
+        {
+            return 0;
+        }
+
+        int manualFinger = LeftRightData.S_Fingers[noteIndex];
+        if (manualFinger > 0)
+        {
+            return manualFinger;
+        }
+
+        return noteIndex < LeftRightData.S_AutoFingers.Count ? LeftRightData.S_AutoFingers[noteIndex] : 0;
     }
 
-    /// <summary>Fingerings are optional, so the list is grown to match the file when first used.</summary>
-    public static void EnsureFingers()
+    /// <summary>Fills in a first-pass fingering while leaving each hand-written value untouched.</summary>
+    public static void GenerateAutoFingerings()
     {
-        int expected = MidiFileData.Notes.Count;
-        if (LeftRightData.S_Fingers.Count == expected)
+        EnsureFingers();
+        LeftRightData.S_AutoFingers = FingeringAssignments.Assign(MidiFileData.Notes,
+            LeftRightData.S_IsRightNote, MidiFileData.IsAssistedNote);
+    }
+
+    /// <summary>Supplies suggestions as soon as a piece opens, without replacing saved suggestions.</summary>
+    public static void EnsureAutoFingerings()
+    {
+        EnsureFingers();
+        if (LeftRightData.S_AutoFingers.Any(finger => finger > 0))
         {
             return;
         }
 
-        LeftRightData.S_Fingers = Enumerable.Repeat(0, expected).ToList();
+        GenerateAutoFingerings();
+    }
+
+    /// <summary>Fingerings are optional, so their lists grow to match the file when first used.</summary>
+    public static void EnsureFingers()
+    {
+        int expected = MidiFileData.Notes.Count;
+        if (LeftRightData.S_Fingers.Count != expected)
+        {
+            LeftRightData.S_Fingers = Enumerable.Repeat(0, expected).ToList();
+        }
+
+        if (LeftRightData.S_AutoFingers.Count != expected)
+        {
+            LeftRightData.S_AutoFingers = Enumerable.Repeat(0, expected).ToList();
+        }
     }
 
     private static string HandsDataFilePath =>
@@ -43,7 +76,11 @@ public static class MidiEditing
     {
         string filePath = HandsDataFilePath;
         if (!File.Exists(filePath))
+        {
+            LeftRightData.S_Fingers = Enumerable.Repeat(0, MidiFileData.Notes.Count).ToList();
+            LeftRightData.S_AutoFingers = Enumerable.Repeat(0, MidiFileData.Notes.Count).ToList();
             return;
+        }
 
         try
         {
@@ -69,6 +106,15 @@ public static class MidiEditing
                 {
                     EnsureFingers();
                 }
+
+                if (leftRightData.AutoFingers.Count == MidiFileData.Notes.Count)
+                {
+                    LeftRightData.S_AutoFingers = leftRightData.AutoFingers;
+                }
+                else
+                {
+                    LeftRightData.S_AutoFingers = Enumerable.Repeat(0, MidiFileData.Notes.Count).ToList();
+                }
             }
         }
         catch (Exception ex)
@@ -84,7 +130,8 @@ public static class MidiEditing
         LeftRightData leftRightData = new()
         {
             IsRightNote = LeftRightData.S_IsRightNote,
-            Fingers = LeftRightData.S_Fingers
+            Fingers = LeftRightData.S_Fingers,
+            AutoFingers = LeftRightData.S_AutoFingers
         };
 
         try

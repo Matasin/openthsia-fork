@@ -8,20 +8,49 @@ namespace Openthesia.Tests;
 /// Hand separation is a guess, so these pin the guesses that matter rather than every note: which
 /// notes end up in the left hand decides what practice mode waits for on each hand toggle.
 /// </summary>
+[Collection(MidiFileDataCollection.Name)]
 public class HandSplitterTests
 {
     private const int MiddleC = 60;
 
     public HandSplitterTests()
     {
-        // The splitter only touches the part being practised, and only while it is audible.
+        // The splitter only touches the part being practised.
         MidiChannels.Reset();
-        MidiChannels.SetPracticeChannel(0);
+        MidiChannels.SetPractice(0, true);
         MidiChannels.UnmuteAll();
     }
 
     private static List<bool> Split(List<Note> notes, List<int>? tracks = null) =>
         HandSplitter.Split(notes, tracks ?? []);
+
+    private static void AssertHandsStayWithinReach(IReadOnlyList<Note> notes, HandSplitResult split)
+    {
+        foreach (long time in notes.Select(note => note.Time).Distinct())
+        {
+            var sounding = Enumerable.Range(0, notes.Count)
+                .Where(index => !split.IsAssisted[index] && notes[index].Time <= time &&
+                                notes[index].EndTime > time)
+                .ToList();
+
+            foreach (bool isRightHand in new[] { false, true })
+            {
+                var pitches = sounding
+                    .Where(index => split.IsRightHand[index] == isRightHand)
+                    .Select(index => (int)notes[index].NoteNumber)
+                    .ToList();
+
+                if (pitches.Count < 2)
+                {
+                    continue;
+                }
+
+                Assert.True(pitches.Max() - pitches.Min() <= HandSplitter.MaxHandSpan,
+                    $"{(isRightHand ? "right" : "left")} hand exceeds its reach at tick {time}: " +
+                    $"{string.Join(',', pitches.Order())}");
+            }
+        }
+    }
 
     [Fact]
     public void Reads_two_tracks_a_register_apart_as_the_two_hands()
@@ -43,6 +72,30 @@ public class HandSplitterTests
         for (int i = 0; i < notes.Count; i++)
         {
             Assert.Equal(tracks[i] == 1, hands[i]);
+        }
+    }
+
+    [Fact]
+    public void Splits_selected_piano_channels_as_one_pair_of_hands()
+    {
+        MidiChannels.SetPractice(1, true);
+
+        var notes = new List<Note>();
+        var tracks = new List<int>();
+        for (int beat = 0; beat < 8; beat++)
+        {
+            long time = beat * MidiBuilder.TicksPerQuarterNote;
+            notes.Add(MidiBuilder.Note(MiddleC - 24 + beat % 3, time, channel: 0));
+            tracks.Add(0);
+            notes.Add(MidiBuilder.Note(MiddleC + 12 + beat % 5, time, channel: 1));
+            tracks.Add(1);
+        }
+
+        var hands = Split(notes, tracks);
+
+        for (int index = 0; index < notes.Count; index++)
+        {
+            Assert.Equal(notes[index].Channel == 1, hands[index]);
         }
     }
 
@@ -109,6 +162,162 @@ public class HandSplitterTests
             Assert.False(hands[step * 2], $"{accompaniment[step]} is accompaniment and belongs to the left hand");
             Assert.True(hands[step * 2 + 1], $"{melody[step]} is melody and belongs to the right hand");
         }
+    }
+
+    /// <summary>
+    /// The middle note is closer to the right hand when it is struck, but keeping it there forces
+    /// the next, higher chord into the left hand. A whole-piece split can put the middle note in the
+    /// left hand and leave the right hand free for what follows.
+    /// </summary>
+    [Fact]
+    public void Looks_ahead_to_avoid_crossing_hands_around_a_held_note()
+    {
+        long beat = MidiBuilder.TicksPerQuarterNote;
+        var notes = new List<Note>
+        {
+            MidiBuilder.Note(40, 0, beat),
+            MidiBuilder.Note(76, 0, beat),
+            MidiBuilder.Note(60, beat, beat * 2),
+            MidiBuilder.Note(76, beat * 2, beat),
+            MidiBuilder.Note(79, beat * 2, beat),
+        };
+
+        var hands = Split(notes);
+
+        Assert.False(hands[2], "the held middle note must leave the right hand free");
+        Assert.True(hands[3], "the higher chord belongs to the right hand");
+        Assert.True(hands[4], "the higher chord belongs to the right hand");
+    }
+
+    [Fact]
+    public void Keeps_a_pedal_arpeggio_within_two_hands()
+    {
+        long beat = MidiBuilder.TicksPerQuarterNote;
+        var notes = new List<Note>
+        {
+            MidiBuilder.Note(36, 0, beat),
+            MidiBuilder.Note(48, 0, beat),
+            MidiBuilder.Note(81, 0, beat),
+            MidiBuilder.Note(55, beat, beat * 5),
+            MidiBuilder.Note(60, beat * 2, beat * 5),
+            MidiBuilder.Note(64, beat * 2, beat * 5),
+            MidiBuilder.Note(62, beat * 3, beat * 5),
+            MidiBuilder.Note(48, beat * 5, beat),
+        };
+
+        var hands = Split(notes);
+
+        Assert.True(hands[5], "the upper note must move to the right hand before the left returns to the bass");
+    }
+
+    [Fact]
+    public void Assisted_notes_and_trimmed_pedal_tails_keep_the_following_arpeggio_playable()
+    {
+        long beat = MidiBuilder.TicksPerQuarterNote;
+        var notes = new List<Note>
+        {
+            MidiBuilder.Note(36, 0, beat),
+            MidiBuilder.Note(48, 0, beat),
+            MidiBuilder.Note(55, 0, beat),
+            MidiBuilder.Note(60, 0, beat),
+            MidiBuilder.Note(64, 0, beat),
+            MidiBuilder.Note(81, 0, beat * 7),
+            MidiBuilder.Note(55, beat, beat * 6),
+            MidiBuilder.Note(60, beat * 2, beat * 6),
+            MidiBuilder.Note(64, beat * 2, beat * 6),
+            MidiBuilder.Note(62, beat * 3, beat),
+            MidiBuilder.Note(60, beat * 4, beat * 6),
+            MidiBuilder.Note(52, beat * 5, beat),
+            MidiBuilder.Note(48, beat * 6, beat),
+            MidiBuilder.Note(38, beat * 7, beat),
+            MidiBuilder.Note(50, beat * 7, beat),
+            MidiBuilder.Note(57, beat * 7, beat),
+            MidiBuilder.Note(62, beat * 7, beat),
+            MidiBuilder.Note(67, beat * 7, beat * 4),
+            MidiBuilder.Note(79, beat * 7, beat * 3),
+        };
+
+        PedalHolds.TrimRetriggeredKeys(notes);
+
+        HandSplitResult split;
+        do
+        {
+            split = HandSplitter.SplitPlayable(notes, []);
+        } while (PedalHolds.TrimHandConflicts(notes, split.IsRightHand, split.IsAssisted,
+                     beat / 8) > 0);
+
+        Assert.True(split.IsAssisted[2]);
+        Assert.True(split.IsAssisted[3]);
+        Assert.True(split.IsAssisted[4]);
+        AssertHandsStayWithinReach(notes, split);
+    }
+
+    [Fact]
+    public void Minimizes_the_worst_reach_when_no_playable_chord_split_exists()
+    {
+        int[] pitches = [36, 55, 63, 79, 84];
+        var notes = pitches.Select(pitch => MidiBuilder.Note(pitch, 0)).ToList();
+
+        var hands = Split(notes);
+
+        for (int index = 0; index < pitches.Length; index++)
+        {
+            Assert.Equal(index >= 2, hands[index]);
+        }
+    }
+
+    /// <summary>
+    /// Future movement used to make the search accept a 24-semitone half here even though the
+    /// opening chord has a 21-semitone minimax cut. Physical chord shape wins before path cost.
+    /// </summary>
+    [Fact]
+    public void Does_not_trade_a_worse_chord_reach_for_cheaper_future_moves()
+    {
+        long beat = MidiBuilder.TicksPerQuarterNote;
+        var notes = new List<Note>
+        {
+            MidiBuilder.Note(36, 0, beat),
+            MidiBuilder.Note(48, 0, beat),
+            MidiBuilder.Note(55, 0, beat),
+            MidiBuilder.Note(60, 0, beat * 2),
+            MidiBuilder.Note(64, 0, beat),
+            MidiBuilder.Note(81, 0, beat * 3),
+            MidiBuilder.Note(64, beat, beat * 2),
+            MidiBuilder.Note(84, beat, beat),
+            MidiBuilder.Note(50, beat * 2, beat * 3),
+            MidiBuilder.Note(43, beat * 3, beat),
+            MidiBuilder.Note(36, beat * 4, beat * 2),
+            MidiBuilder.Note(39, beat * 4, beat),
+            MidiBuilder.Note(75, beat * 4, beat * 3),
+            MidiBuilder.Note(81, beat * 4, beat * 3),
+            MidiBuilder.Note(82, beat * 5, beat * 3),
+        };
+
+        var hands = Split(notes);
+
+        Assert.All(hands.Take(3), isRightHand => Assert.False(isRightHand));
+        Assert.All(hands.Skip(3).Take(3), isRightHand => Assert.True(isRightHand));
+    }
+
+    [Fact]
+    public void Assists_inner_harmony_so_each_hand_stays_within_an_octave()
+    {
+        var notes = new List<Note>
+        {
+            MidiBuilder.Note(40, 0), // E2, bass
+            MidiBuilder.Note(52, 0), // E3, bass octave
+            MidiBuilder.Note(55, 0), // G3, inner harmony
+            MidiBuilder.Note(59, 0), // B3, inner harmony
+            MidiBuilder.Note(64, 0), // E4, upper harmony
+            MidiBuilder.Note(78, 0), // F#5, melody
+        };
+
+        var split = HandSplitter.SplitPlayable(notes, []);
+
+        Assert.Equal([false, false, true, true, true, false], split.IsAssisted);
+        Assert.False(split.IsRightHand[0]);
+        Assert.False(split.IsRightHand[1]);
+        Assert.True(split.IsRightHand[5]);
     }
 
     [Fact]

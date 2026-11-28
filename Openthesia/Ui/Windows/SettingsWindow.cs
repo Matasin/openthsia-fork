@@ -653,6 +653,13 @@ public class SettingsWindow : ImGuiWindow
         ImGui.Checkbox("Show shortcut hints", ref ShowShortcutHints);
         Drawings.Tooltip("The line of keyboard shortcuts under the transport while a piece is open.");
 
+        bool showFingerings = ScreenCanvasControls.ShowFingerings;
+        if (ImGui.Checkbox("Show finger numbers", ref showFingerings))
+        {
+            ScreenCanvasControls.SetShowFingerings(showFingerings);
+        }
+        Drawings.Tooltip("Numbers generated or set in Arrange, shown inside the notes.");
+
         ImGui.Checkbox("Keyboard input", ref KeyboardInput);
         Drawings.Tooltip("When keyboard input is enabled, mouse input and shortcuts using letters are disabled");
 

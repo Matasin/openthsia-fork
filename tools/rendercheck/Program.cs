@@ -54,12 +54,12 @@ var outDir = Path.GetFullPath(args.Length > 0 ? args[0] : ".");
 var midiPath = args.Length > 1 ? args[1] : null;
 Directory.CreateDirectory(outDir);
 
-void Frame(Vector2? pointerAt = null, bool pressed = false)
+void Frame(Vector2? pointerAt = null, bool pressed = false, float wheelDelta = 0)
 {
     InputSnapshot snapshot = window.PumpEvents();
-    if (pointerAt.HasValue)
+    if (pointerAt.HasValue || wheelDelta != 0)
     {
-        snapshot = new ClickSnapshot(pointerAt.Value, pressed);
+        snapshot = new ClickSnapshot(pointerAt ?? Vector2.Zero, pressed, wheelDelta);
     }
     controller.Update(1f / 60f, snapshot);
     app.OnUpdate();
@@ -157,6 +157,26 @@ if (midiPath != null)
     Console.WriteLine($"Auto split, all channels: right={LeftRightData.S_IsRightNote.Count(x => x)} left={LeftRightData.S_IsRightNote.Count(x => !x)}");
     Capture("05-playback-all-tracks");
 
+    if (Environment.GetEnvironmentVariable("RC_SCROLL_CHECK") == "1")
+    {
+        MidiPlayer.Speed = 1;
+        double speedBeforeScroll = MidiPlayer.Speed;
+        var tracksButtonAt = new Vector2(Width - 150, 270);
+        Frame(tracksButtonAt);
+        Frame(tracksButtonAt, pressed: true);
+        Frame(tracksButtonAt);
+        Capture("05c-tracks-open");
+
+        var tracksListAt = new Vector2(Width - 250, 450);
+        Frame(tracksListAt);
+        Frame(tracksListAt, wheelDelta: -1);
+        double speedAfterScroll = MidiPlayer.Speed;
+        Console.WriteLine($"Wheel over tracks: speed {speedBeforeScroll:F2}x -> {speedAfterScroll:F2}x");
+        Capture("05d-tracks-scrolled");
+        Environment.ExitCode = speedAfterScroll == speedBeforeScroll ? 0 : 1;
+        return;
+    }
+
     /* The section ribbon is the progress bar, so a click on it has to land on the moment under the
        cursor rather than on the start of the section that moment falls in. */
     var ribbonAt = new Vector2(Width * 0.6f, 82);
@@ -172,20 +192,54 @@ if (midiPath != null)
     Console.WriteLine($"Auto split, piano only: right={LeftRightData.S_IsRightNote.Count(x => x)} left={LeftRightData.S_IsRightNote.Count(x => !x)}");
     Capture("06-playback-piano-only");
 
+    void SendKeys(IEnumerable<int> keys, bool down)
+    {
+        foreach (int key in keys)
+        {
+            Melanchall.DryWetMidi.Core.MidiEvent midiEvent = down
+                ? new Melanchall.DryWetMidi.Core.NoteOnEvent(
+                    (Melanchall.DryWetMidi.Common.SevenBitNumber)key,
+                    (Melanchall.DryWetMidi.Common.SevenBitNumber)100)
+                : new Melanchall.DryWetMidi.Core.NoteOffEvent(
+                    (Melanchall.DryWetMidi.Common.SevenBitNumber)key,
+                    (Melanchall.DryWetMidi.Common.SevenBitNumber)0);
+            Openthesia.Core.IOHandle.OnEventReceived(null,
+                new Melanchall.DryWetMidi.Multimedia.MidiEventReceivedEventArgs(midiEvent));
+        }
+    }
+
     // ---- learning mode must stop on every note until it is played ----
     MidiChannels.UnmuteAll();
     setupMode.Invoke(null, new object[] { true, false });
+    MidiPlayer.Playback.MoveToTime(new MetricTimeSpan(0, 0, 0, seekMs));
+    MidiPlayer.Timer = seekMs / 1000f * 100f * Openthesia.Core.ScreenCanvasControls.FallSpeedVal;
     Capture("07-learning-mode");
 
+    if (Environment.GetEnvironmentVariable("RC_CAPTURE_ONLY") == "1")
+    {
+        var awaited = PracticePlan.Current(MidiPlayer.CurrentSeconds).KeysAwaited.ToList();
+        Console.WriteLine($"Practice awaited at {MidiPlayer.CurrentSeconds:F3}s: [{string.Join(',', awaited)}]");
+        SendKeys(awaited, down: true);
+        for (int frame = 0; frame < 4; frame++)
+        {
+            Frame();
+        }
+        var answered = PracticePlan.Current(MidiPlayer.CurrentSeconds);
+        Console.WriteLine($"After exact MIDI chord: blocked={answered.IsBlocked}, " +
+            $"awaited=[{string.Join(',', answered.KeysAwaited)}]");
+        Capture("07b-learning-answered");
+        SendKeys(awaited, down: false);
+        return;
+    }
+
     var tempoMap = MidiFileData.TempoMap;
-    var expectedPositions = MidiFileData.Notes
+    var notePositions = MidiFileData.Notes
         .Select(note => MathF.Round((float)note.TimeAs<MetricTimeSpan>(tempoMap).TotalSeconds
                                     * Openthesia.Core.ScreenCanvasControls.FallSpeedVal * 100f, 2))
         .Distinct()
         .OrderBy(x => x)
         .ToList();
-    int expectedStops = expectedPositions.Count;
-    var seenPositions = new List<float>();
+    int expectedStops = PracticePlan.Current(MidiPlayer.CurrentSeconds).Progress.Total;
 
     if (int.TryParse(Environment.GetEnvironmentVariable("RC_HOLD"), out var hold))
     {
@@ -202,34 +256,31 @@ if (midiPath != null)
 
     int stops = 0;
 
-    // real events, so the app's own idea of struck versus merely held is exercised
-    void SendAllKeys(bool down)
-    {
-        for (int key = 21; key <= 108; key++)
-        {
-            Melanchall.DryWetMidi.Core.MidiEvent midiEvent = down
-                ? new Melanchall.DryWetMidi.Core.NoteOnEvent(
-                    (Melanchall.DryWetMidi.Common.SevenBitNumber)key,
-                    (Melanchall.DryWetMidi.Common.SevenBitNumber)100)
-                : new Melanchall.DryWetMidi.Core.NoteOffEvent(
-                    (Melanchall.DryWetMidi.Common.SevenBitNumber)key,
-                    (Melanchall.DryWetMidi.Common.SevenBitNumber)0);
-            Openthesia.Core.IOHandle.OnEventReceived(null,
-                new Melanchall.DryWetMidi.Multimedia.MidiEventReceivedEventArgs(midiEvent));
-        }
-    }
-
     float lastStopPosition = -999f;
-    float endOfPiece = expectedPositions.Last() + 20f;
-    int framesStopped = 0;
-    bool keysDown = false;
+    float endOfPiece = notePositions.Last() + 20f;
+    var pressedKeys = new List<int>();
     bool traceWasRunning = false;
 
     /* The playback runs on a wall clock while this loop runs as fast as it can draw, so the budget
        is only a backstop against a piece that never finishes — not a limit on how long one is. */
+    double lastClock = -1;
+    double worstBack = 0, worstJump = 0;
+    int backSteps = 0, bigJumps = 0;
+
     for (int frame = 0; frame < 400000 && MidiPlayer.Timer <= endOfPiece; frame++)
     {
         Frame();
+
+        /* The falling notes are pinned to the playback clock while practising, so anything that
+           clock does out of order is a note block moving out of order on screen. */
+        double clock = MidiPlayer.CurrentSeconds;
+        if (lastClock >= 0)
+        {
+            double step = clock - lastClock;
+            if (step < 0) { backSteps++; worstBack = Math.Min(worstBack, step); }
+            else if (step > 0.1) { bigJumps++; worstJump = Math.Max(worstJump, step); }
+        }
+        lastClock = clock;
 
         // RC_TRACE=1 logs every time the piece stops and starts, which is what a wait looks like.
         if (Environment.GetEnvironmentVariable("RC_TRACE") == "1" && MidiPlayer.IsTimerRunning != traceWasRunning)
@@ -243,48 +294,43 @@ if (midiPath != null)
 
         if (MidiPlayer.IsTimerRunning)
         {
-            framesStopped = 0;
+            if (pressedKeys.Count > 0)
+            {
+                SendKeys(pressedKeys, down: false);
+                pressedKeys.Clear();
+            }
+
             continue;
         }
 
         if (Math.Abs(MidiPlayer.Timer - lastStopPosition) > 0.001f)
         {
             stops++;
-            seenPositions.Add(MidiPlayer.Timer);
             lastStopPosition = MidiPlayer.Timer;
         }
 
-        /* A player who holds what they are told to hold and only re-strikes when the app keeps
-           asking. Holding through a repeated note is what used to lock the piece up. */
-        framesStopped++;
-        if (!keysDown)
+        if (pressedKeys.Count == 0)
         {
-            SendAllKeys(down: true);
-            keysDown = true;
-        }
-        else if (framesStopped % 6 == 0)
-        {
-            SendAllKeys(down: false);
-            keysDown = false;
+            pressedKeys.AddRange(PracticePlan.Current(MidiPlayer.CurrentSeconds).KeysAwaited);
+            SendKeys(pressedKeys, down: true);
         }
     }
+
+    Console.WriteLine($"Playback clock: {backSteps} steps backwards (worst {worstBack * 1000:F1}ms), " +
+        $"{bigJumps} jumps over 100ms (worst {worstJump * 1000:F1}ms)");
 
     bool reachedEnd = MidiPlayer.Timer > endOfPiece;
     Console.WriteLine(reachedEnd
         ? "Learning mode: played through to the end"
         : $"Learning mode: STUCK at {MidiPlayer.Timer / 100f / Openthesia.Core.ScreenCanvasControls.FallSpeedVal:F1}s of music");
 
-    SendAllKeys(down: false);
+    SendKeys(pressedKeys, down: false);
+    var completed = PracticePlan.Current(MidiPlayer.CurrentSeconds).Progress;
     MidiPlayer.StopTimer();
     MidiPlayer.Playback.Stop();
-    var missed = expectedPositions
-        .Where(expected => !seenPositions.Any(seen => Math.Abs(seen - expected) <= 7f))
-        .ToList();
-    Console.WriteLine($"Learning mode: stopped on {stops} of {expectedStops} note positions " +
+    Console.WriteLine($"Learning mode: stopped on {stops} of {expectedStops} playable chords " +
         $"({100.0 * stops / expectedStops:F1}%)");
-    Console.WriteLine($"  expected positions: {string.Join(", ", expectedPositions)}");
-    Console.WriteLine($"  stopped at:         {string.Join(", ", seenPositions.Select(p => p.ToString("F1")))}");
-    Console.WriteLine($"  missed positions: {(missed.Count == 0 ? "none" : string.Join(", ", missed))}");
+    Console.WriteLine($"Learning mode: completed {completed.Played} of {completed.Total} playable chords");
 
     /* ---- session summary ----
        Made up, not played: the screen is about the shape of a run, and a synthetic run with a few
@@ -387,17 +433,19 @@ sealed class ClickSnapshot : InputSnapshot
 {
     private readonly Vector2 _at;
     private readonly bool _pressed;
+    private readonly float _wheelDelta;
 
-    public ClickSnapshot(Vector2 at, bool pressed)
+    public ClickSnapshot(Vector2 at, bool pressed, float wheelDelta = 0)
     {
         _at = at;
         _pressed = pressed;
+        _wheelDelta = wheelDelta;
     }
 
     public IReadOnlyList<KeyEvent> KeyEvents => Array.Empty<KeyEvent>();
     public IReadOnlyList<MouseEvent> MouseEvents => new[] { new MouseEvent(MouseButton.Left, _pressed) };
     public IReadOnlyList<char> KeyCharPresses => Array.Empty<char>();
     public Vector2 MousePosition => _at;
-    public float WheelDelta => 0;
+    public float WheelDelta => _wheelDelta;
     public bool IsMouseDown(MouseButton button) => _pressed && button == MouseButton.Left;
 }

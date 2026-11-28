@@ -171,6 +171,44 @@ public static class PracticeChrome
         ImGui.SetItemTooltip("Tempo, tracks, accuracy and hold");
         x -= square + gap;
 
+        if (IconButton(ScreenCanvasControls.ShowFingerings ? FontAwesome6.Eye : FontAwesome6.EyeSlash,
+            new Vector2(x, middle - square / 2), square, ScreenCanvasControls.ShowFingerings))
+        {
+            ScreenCanvasControls.SetShowFingerings(!ScreenCanvasControls.ShowFingerings);
+        }
+        ImGui.SetItemTooltip(ScreenCanvasControls.ShowFingerings ? "Hide finger numbers" : "Show finger numbers");
+        x -= square + gap;
+
+        if (ScreenCanvasControls.IsLearningMode &&
+            IconButton(FontAwesome6.Clock, new Vector2(x, middle - square / 2), square, CoreSettings.CountIn))
+        {
+            CoreSettings.SetCountIn(!CoreSettings.CountIn);
+        }
+        if (ScreenCanvasControls.IsLearningMode)
+        {
+            ImGui.SetItemTooltip("Count a bar in before a run or a repeat starts");
+            x -= square + gap;
+        }
+
+        if (ScreenCanvasControls.IsEditMode)
+        {
+            if (IconButton(FontAwesome6.WandMagicSparkles, new Vector2(x, middle - square / 2), square, false))
+            {
+                MidiEditing.GenerateAutoFingerings();
+                MidiEditing.SaveData();
+            }
+            ImGui.SetItemTooltip("Generate fingering suggestions, keeping manual fingers");
+            x -= square + gap;
+
+            if (IconButton(FontAwesome6.WandMagic, new Vector2(x, middle - square / 2), square, false))
+            {
+                HandAssignments.ApplyAutoSplit();
+                MidiEditing.SaveData();
+            }
+            ImGui.SetItemTooltip("Separate the hands automatically again, discarding manual edits");
+            x -= square + gap;
+        }
+
         if (IconButton(FontAwesome6.Stopwatch, new Vector2(x, middle - square / 2), square, CoreSettings.Metronome))
         {
             CoreSettings.SetMetronome(!CoreSettings.Metronome);

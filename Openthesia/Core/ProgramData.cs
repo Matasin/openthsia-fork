@@ -153,6 +153,7 @@ public static class ProgramData
                 ThemeManager.LeftHandCol = storedSettings.L_HandColor;
                 ScreenCanvasControls.SetUpDirection(storedSettings.UpDirection);
                 ScreenCanvasControls.SetTextNotes(storedSettings.ShowTextNotes);
+                ScreenCanvasControls.SetShowFingerings(storedSettings.ShowFingerings);
                 ScreenCanvasControls.SetTextType(storedSettings.TextType);
                 CoreSettings.SetSoundEngine(storedSettings.SoundEngine);
                 CoreSettings.SetSoundFontLatency(storedSettings.WaveOutLatency < 15 ? CoreSettings.WaveOutLatency : storedSettings.WaveOutLatency);
@@ -234,6 +235,7 @@ public static class ProgramData
             L_HandColor = ThemeManager.LeftHandCol,
             UpDirection = ScreenCanvasControls.UpDirection,
             ShowTextNotes = ScreenCanvasControls.ShowTextNotes,
+            ShowFingerings = ScreenCanvasControls.ShowFingerings,
             TextType = ScreenCanvasControls.TextType,
             SoundEngine = CoreSettings.SoundEngine,
             WaveOutLatency = CoreSettings.WaveOutLatency,

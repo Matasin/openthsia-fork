@@ -40,6 +40,7 @@ public class SettingsData
 
     public bool UpDirection;
     public bool ShowTextNotes;
+    public bool ShowFingerings = true;
     public TextTypes TextType;
 
     public SoundEngine SoundEngine;

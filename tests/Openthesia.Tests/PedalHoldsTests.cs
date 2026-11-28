@@ -8,6 +8,7 @@ namespace Openthesia.Tests;
 /// Note lengths in a transcription carry the pedal as well as the fingers, so a file can ask for a
 /// note to be held while the hand that struck it is somewhere else. These pin what gets shortened.
 /// </summary>
+[Collection(MidiFileDataCollection.Name)]
 public class PedalHoldsTests
 {
     private const long Beat = MidiBuilder.TicksPerQuarterNote;
@@ -88,6 +89,78 @@ public class PedalHoldsTests
 
         Assert.Equal(0, PedalHolds.Trim(notes, ShortestHold));
         Assert.Equal(Beat * 4, bass.Length);
+    }
+
+    [Fact]
+    public void Shortens_a_pedal_hold_when_the_assigned_hand_has_to_move()
+    {
+        MidiChannels.Reset();
+        MidiChannels.SetPractice(0, true);
+        MidiChannels.UnmuteAll();
+
+        var highPedal = MidiBuilder.Note(81, 0, Beat * 7);
+        var notes = new List<Note>
+        {
+            MidiBuilder.Note(55, 0, Beat * 6),
+            highPedal,
+            MidiBuilder.Note(60, Beat, Beat * 5),
+            MidiBuilder.Note(64, Beat * 2, Beat * 5),
+            MidiBuilder.Note(48, Beat * 3, Beat),
+        };
+        List<bool> hands = [false, true, false, true, false];
+
+        Assert.Equal(1, PedalHolds.TrimHandConflicts(notes, hands, [], ShortestHold));
+        Assert.Equal(Beat * 2, highPedal.Length);
+    }
+
+    [Fact]
+    public void Releases_a_rolled_note_when_keeping_it_would_need_a_third_hand()
+    {
+        MidiChannels.Reset();
+        MidiChannels.SetPractice(0, true);
+        MidiChannels.UnmuteAll();
+
+        var rolledLow = MidiBuilder.Note(59, 0, Beat * 2);
+        var notes = new List<Note>
+        {
+            rolledLow,
+            MidiBuilder.Note(74, ShortestHold / 4, Beat),
+        };
+
+        Assert.Equal(1, PedalHolds.TrimHandConflicts(notes, [true, true], [], ShortestHold));
+        Assert.Equal(ShortestHold / 4, rolledLow.Length);
+    }
+
+    [Fact]
+    public void Ends_a_pedal_tail_when_the_same_key_is_struck_again()
+    {
+        var firstStrike = MidiBuilder.Note(59, 0, Beat * 4);
+        var notes = new List<Note>
+        {
+            firstStrike,
+            MidiBuilder.Note(59, Beat, Beat),
+        };
+
+        Assert.Equal(1, PedalHolds.TrimRetriggeredKeys(notes));
+        Assert.Equal(Beat, firstStrike.Length);
+    }
+
+    [Fact]
+    public void Shortens_a_pedal_hold_that_conflicts_across_selected_channels()
+    {
+        MidiChannels.Reset();
+        MidiChannels.SetPractice(0, true);
+        MidiChannels.SetPractice(1, true);
+
+        var heldBass = MidiBuilder.Note(48, 0, Beat * 4, channel: 0);
+        var notes = new List<Note>
+        {
+            heldBass,
+            MidiBuilder.Note(65, Beat * 2, Beat, channel: 1),
+        };
+
+        Assert.Equal(1, PedalHolds.TrimHandConflicts(notes, [false, false], [], ShortestHold));
+        Assert.Equal(Beat * 2, heldBass.Length);
     }
 
     /// <summary>Two instruments are two players, and neither is asked to reach into the other.</summary>

@@ -3,6 +3,15 @@ using Melanchall.DryWetMidi.Interaction;
 
 var path = args[0];
 var midi = MidiFile.Read(path);
+
+if (args.Length == 3 && args[1] == "--extract-piano")
+{
+    var extracted = Openthesia.Core.Midi.PianoPartExtractor.Extract(midi);
+    extracted.Write(args[2], true);
+    Console.WriteLine($"Wrote {extracted.GetNotes().Count()} piano notes to {args[2]}");
+    return;
+}
+
 var tempoMap = midi.GetTempoMap();
 
 Console.WriteLine($"File     : {Path.GetFileName(path)}");
@@ -13,6 +22,35 @@ var tracked = midi.GetTrackChunks()
     .SelectMany((chunk, trackIndex) => chunk.GetNotes().Select(note => (note, trackIndex)))
     .OrderBy(e => e.note.Time).ThenBy(e => e.note.NoteNumber)
     .ToList();
+
+if (args.Length > 1)
+{
+    var comparisonMidi = MidiFile.Read(args[1]);
+    var comparison = comparisonMidi.GetTrackChunks()
+        .SelectMany(chunk => chunk.GetNotes())
+        .OrderBy(note => note.Time)
+        .ThenBy(note => note.NoteNumber)
+        .ToList();
+    int compared = Math.Min(tracked.Count, comparison.Count);
+    int sameOrderedPitches = Enumerable.Range(0, compared)
+        .Count(index => tracked[index].note.NoteNumber == comparison[index].NoteNumber);
+
+    var sourceDivision = (TicksPerQuarterNoteTimeDivision)midi.TimeDivision;
+    var comparisonDivision = (TicksPerQuarterNoteTimeDivision)comparisonMidi.TimeDivision;
+    int sameMusicalStarts = Enumerable.Range(0, compared)
+        .Count(index => tracked[index].note.Time * comparisonDivision.TicksPerQuarterNote ==
+                        comparison[index].Time * sourceDivision.TicksPerQuarterNote);
+    int sameMusicalLengths = Enumerable.Range(0, compared)
+        .Count(index => tracked[index].note.Length * comparisonDivision.TicksPerQuarterNote ==
+                        comparison[index].Length * sourceDivision.TicksPerQuarterNote);
+
+    Console.WriteLine("Comparison:");
+    Console.WriteLine($"  notes: {tracked.Count} vs {comparison.Count}");
+    Console.WriteLine($"  same ordered pitches: {sameOrderedPitches}/{compared}");
+    Console.WriteLine($"  same musical start positions: {sameMusicalStarts}/{compared}");
+    Console.WriteLine($"  same written lengths: {sameMusicalLengths}/{compared}");
+    Console.WriteLine();
+}
 
 var trackNames = midi.GetTrackChunks()
     .Select(c => c.Events.OfType<SequenceTrackNameEvent>().FirstOrDefault()?.Text ?? "(unnamed)")
@@ -26,9 +64,15 @@ foreach (var group in tracked.GroupBy(e => e.trackIndex).OrderBy(g => g.Key))
         $"range {notes.Min(n => (int)n.NoteNumber)}-{notes.Max(n => (int)n.NoteNumber)}  mean {notes.Average(n => (int)n.NoteNumber):F1}");
 }
 
-/* The app shortens a hold no two hands can keep as it loads the file, so every number below is
-   measured against what it actually draws. */
+/* The app drops a note the file writes twice and shortens a hold no two hands can keep as it loads,
+   so every number below is measured against what it actually draws. */
+var keptIndices = Openthesia.Core.Midi.DoubledNotes.KeptIndices(tracked.Select(e => e.note).ToList());
 Console.WriteLine();
+Console.WriteLine($"Notes written twice, dropped: {tracked.Count - keptIndices.Count}");
+tracked = keptIndices.Select(i => tracked[i]).ToList();
+
+Console.WriteLine();
+Console.WriteLine($"Repeated-key tails shortened: {Openthesia.Core.Midi.PedalHolds.TrimRetriggeredKeys(tracked.Select(e => e.note).ToList())}");
 Console.WriteLine($"Pedal-baked holds shortened: {Openthesia.Core.Midi.PedalHolds.Trim(tracked.Select(e => e.note).ToList(), tempoMap)}");
 
 {
@@ -36,12 +80,17 @@ Console.WriteLine($"Pedal-baked holds shortened: {Openthesia.Core.Midi.PedalHold
     Console.WriteLine($"  shortest note now {lengths[0]:F3}s, under 0.15s: {lengths.Count(s => s < 0.15)}");
 }
 
-// --- the piano track on its own, which is what the user practises ---
-int pianoTrack = tracked.GroupBy(e => e.trackIndex)
-    .OrderByDescending(g => g.Count()).First().Key;
-var piano = tracked.Where(e => e.trackIndex == pianoTrack).Select(e => e.note).ToList();
+// The app analyses channels before splitting; the selected practice channel is the exact set of
+// notes it asks the player to perform.
+Openthesia.Core.Midi.MidiChannels.Analyze(midi, tracked.Select(e => e.note).ToList());
+var practice = tracked
+    .Where(entry => Openthesia.Core.Midi.MidiChannels.IsPractice(entry.note.Channel))
+    .ToList();
+var piano = practice.Select(entry => entry.note).ToList();
+var pianoTracks = practice.Select(entry => entry.trackIndex).ToList();
 Console.WriteLine();
-Console.WriteLine($"Piano track [{pianoTrack}] {trackNames[pianoTrack]}: {piano.Count} notes");
+Console.WriteLine($"App practice part, channel {Openthesia.Core.Midi.MidiChannels.PracticeChannel + 1}: " +
+    $"{piano.Count} notes across {pianoTracks.Distinct().Count()} track(s)");
 
 var chords = piano.GroupBy(n => n.Time).OrderBy(g => g.Key).ToList();
 Console.WriteLine($"  onsets: {chords.Count}, largest simultaneous group: {chords.Max(c => c.Count())} notes");
@@ -54,14 +103,74 @@ if (wide.Count > 0)
         $"{TimeConverter.ConvertTo<MetricTimeSpan>(worst.Key, tempoMap)}");
 }
 
-// The app analyses channels before splitting; without it every channel looks non-practice.
-Openthesia.Core.Midi.MidiChannels.Analyze(midi, tracked.Select(e => e.note).ToList());
+// The exact practice pipeline: assist unreachable inner harmony, split the remaining voices, then
+// release pedal-written tails until the chosen hands can move. Re-splitting mirrors the app.
+Openthesia.Core.Midi.HandSplitResult practiceSplit;
+int handConflictTails = 0;
+int trimmedInPass;
+do
+{
+    practiceSplit = Openthesia.Core.Midi.HandSplitter.SplitPlayable(
+        piano, pianoTracks);
+    trimmedInPass = Openthesia.Core.Midi.PedalHolds.TrimHandConflicts(
+        piano, practiceSplit.IsRightHand, practiceSplit.IsAssisted, tempoMap);
+    handConflictTails += trimmedInPass;
+} while (trimmedInPass > 0);
+
+var requiredIndices = Enumerable.Range(0, piano.Count)
+    .Where(index => !practiceSplit.IsAssisted[index])
+    .ToList();
+int overReach = 0;
+int worstRequiredSpan = 0;
+foreach (long time in piano.Select(note => note.Time).Distinct())
+{
+    var sounding = requiredIndices
+        .Where(index => piano[index].Time <= time && piano[index].EndTime > time)
+        .ToList();
+
+    foreach (bool isRightHand in new[] { false, true })
+    {
+        var pitches = sounding
+            .Where(index => practiceSplit.IsRightHand[index] == isRightHand)
+            .Select(index => (int)piano[index].NoteNumber)
+            .ToList();
+        int span = pitches.Count > 1 ? pitches.Max() - pitches.Min() : 0;
+        worstRequiredSpan = Math.Max(worstRequiredSpan, span);
+        if (span > Openthesia.Core.Midi.HandSplitter.MaxHandSpan)
+        {
+            overReach++;
+        }
+    }
+}
+
+string NoteName(int pitch)
+{
+    string[] names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    return $"{names[pitch % 12]}{pitch / 12 - 1}";
+}
+
+var reportedOnset = piano
+    .Select((note, index) => (Note: note, Index: index))
+    .GroupBy(entry => entry.Note.Time)
+    .OrderBy(onset => Math.Abs(
+        TimeConverter.ConvertTo<MetricTimeSpan>(onset.Key, tempoMap).TotalSeconds - 24.935))
+    .First();
+
+Console.WriteLine();
+Console.WriteLine("Practice pipeline:");
+Console.WriteLine($"  assisted notes: {practiceSplit.IsAssisted.Count(value => value)}");
+Console.WriteLine($"  hand-conflicting pedal tails shortened: {handConflictTails}");
+Console.WriteLine($"  worst required hand span: {worstRequiredSpan} semitones");
+Console.WriteLine($"  required hand spans over {Openthesia.Core.Midi.HandSplitter.MaxHandSpan}: {overReach}");
+Console.WriteLine($"  around 00:24.935: {string.Join(", ", reportedOnset
+    .Where(entry => !practiceSplit.IsAssisted[entry.Index])
+    .Select(entry => $"{NoteName(entry.Note.NoteNumber)} {(practiceSplit.IsRightHand[entry.Index] ? "R" : "L")}"))}");
 
 // --- how Openthesia splits the hands with only this track audible ---
-var hands = Openthesia.Core.Midi.HandSplitter.Split(piano, Enumerable.Repeat(0, piano.Count).ToList());
+var hands = Openthesia.Core.Midi.HandSplitter.Split(piano, pianoTracks);
 int right = hands.Count(h => h), left = hands.Count - hands.Count(h => h);
 Console.WriteLine();
-Console.WriteLine($"Auto hand split on the piano track alone: right {right}, left {left}");
+Console.WriteLine($"Auto hand split on the app practice part: right {right}, left {left}");
 
 int Stretch(IEnumerable<Note> notes) => notes.Any()
     ? notes.Max(n => (int)n.NoteNumber) - notes.Min(n => (int)n.NoteNumber) : 0;

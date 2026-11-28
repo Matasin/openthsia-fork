@@ -27,6 +27,34 @@ public static class PedalHolds
         Trim(notes, TimeConverter.ConvertFrom(ShortestHold, tempoMap));
 
     /// <summary>
+    /// Ends a note's visual and practice hold at the next strike of the same physical key. A pedal
+    /// can keep the sound ringing, but a key cannot be held and struck again at once.
+    /// </summary>
+    public static int TrimRetriggeredKeys(IReadOnlyList<Note> notes)
+    {
+        int trimmed = 0;
+
+        foreach (var key in notes.GroupBy(note => (note.Channel, note.NoteNumber)))
+        {
+            var strikes = key.OrderBy(note => note.Time).ToList();
+            for (int index = 1; index < strikes.Count; index++)
+            {
+                var previous = strikes[index - 1];
+                var current = strikes[index];
+                if (current.Time <= previous.Time || previous.EndTime <= current.Time)
+                {
+                    continue;
+                }
+
+                previous.Length = current.Time - previous.Time;
+                trimmed++;
+            }
+        }
+
+        return trimmed;
+    }
+
+    /// <summary>
     /// Shortens every note still sounding at a strike its own part cannot cover with two hands,
     /// held longest first, until what is left is playable. Returns how many notes were shortened.
     /// </summary>
@@ -41,6 +69,40 @@ public static class PedalHolds
         }
 
         return trimmed;
+    }
+
+    /// <summary>
+    /// Shortens pedal-written tails when the hand that struck them has to leave their range. Hand
+    /// assignment is available only after the automatic split, so this complements <see cref="Trim"/>
+    /// rather than replacing it. Assisted accompaniment is already played by the file and never
+    /// becomes a finger hold for the player.
+    /// </summary>
+    public static int TrimHandConflicts(IReadOnlyList<Note> notes, IReadOnlyList<bool> isRightHand,
+        IReadOnlyList<bool> isAssisted, TempoMap tempoMap) =>
+        TrimHandConflicts(notes, isRightHand, isAssisted,
+            TimeConverter.ConvertFrom(ShortestHold, tempoMap));
+
+    /// <summary>Shortens hand-conflicting pedal tails using an already converted hold threshold.</summary>
+    public static int TrimHandConflicts(IReadOnlyList<Note> notes, IReadOnlyList<bool> isRightHand,
+        IReadOnlyList<bool> isAssisted, long shortestHoldTicks)
+    {
+        if (isRightHand.Count != notes.Count)
+        {
+            throw new ArgumentException("Every note needs a hand assignment.", nameof(isRightHand));
+        }
+
+        if (isAssisted.Count != 0 && isAssisted.Count != notes.Count)
+        {
+            throw new ArgumentException("Assisted notes must match the note list.", nameof(isAssisted));
+        }
+
+        var playable = Enumerable.Range(0, notes.Count)
+            .Where(index => MidiChannels.IsPractice(notes[index].Channel) &&
+                            !IsAssisted(index, isAssisted))
+            .OrderBy(index => notes[index].Time)
+            .ToList();
+
+        return TrimHandConflictPart(notes, playable, isRightHand, shortestHoldTicks);
     }
 
     private static int TrimPart(List<Note> notes, long shortestHoldTicks)
@@ -82,6 +144,97 @@ public static class PedalHolds
 
         return trimmed;
     }
+
+    private static int TrimHandConflictPart(IReadOnlyList<Note> notes, List<int> part,
+        IReadOnlyList<bool> isRightHand, long shortestHoldTicks)
+    {
+        int trimmed = 0;
+        var sounding = new List<int>();
+
+        for (int index = 0; index < part.Count;)
+        {
+            long time = notes[part[index]].Time;
+            sounding.RemoveAll(noteIndex => notes[noteIndex].EndTime <= time);
+
+            while (index < part.Count && notes[part[index]].Time == time)
+            {
+                sounding.Add(part[index]);
+                index++;
+            }
+
+            while (HandConflictScore(notes, sounding, isRightHand) > 0)
+            {
+                int? released = ReleaseCandidate(notes, sounding, isRightHand, time, shortestHoldTicks);
+                if (released == null)
+                {
+                    break;
+                }
+
+                notes[released.Value].Length = time - notes[released.Value].Time;
+                sounding.Remove(released.Value);
+                trimmed++;
+            }
+        }
+
+        return trimmed;
+    }
+
+    private static int? ReleaseCandidate(IReadOnlyList<Note> notes, List<int> sounding,
+        IReadOnlyList<bool> isRightHand, long time, long shortestHoldTicks)
+    {
+        int currentScore = HandConflictScore(notes, sounding, isRightHand);
+
+        return sounding
+            // A normal rolled chord keeps its short tails. Once a chosen hand cannot span the roll,
+            // though, the tail is pedal sound rather than a finger hold and must end at this strike.
+            .Where(index => notes[index].Time < time)
+            .Select(index => new
+            {
+                Index = index,
+                Score = HandConflictScore(notes, sounding.Where(other => other != index), isRightHand),
+                IsEstablishedHold = time - notes[index].Time >= shortestHoldTicks,
+            })
+            .Where(candidate => candidate.Score < currentScore)
+            .OrderBy(candidate => candidate.Score)
+            .ThenByDescending(candidate => candidate.IsEstablishedHold)
+            .ThenBy(candidate => notes[candidate.Index].Time)
+            .Select(candidate => (int?)candidate.Index)
+            .FirstOrDefault();
+    }
+
+    private static int HandConflictScore(IReadOnlyList<Note> notes, IEnumerable<int> sounding,
+        IReadOnlyList<bool> isRightHand)
+    {
+        var left = new List<int>();
+        var right = new List<int>();
+
+        foreach (int index in sounding)
+        {
+            var hand = isRightHand[index] ? right : left;
+            hand.Add(notes[index].NoteNumber);
+        }
+
+        int score = SpanExcess(left) + SpanExcess(right);
+        if (left.Count == 0 || right.Count == 0)
+        {
+            return score;
+        }
+
+        return score + Math.Max(0, left.Max() - right.Min());
+    }
+
+    private static int SpanExcess(List<int> pitches)
+    {
+        if (pitches.Count < 2)
+        {
+            return 0;
+        }
+
+        return Math.Max(0, pitches.Max() - pitches.Min() - HandSplitter.MaxHandSpan);
+    }
+
+    private static bool IsAssisted(int index, IReadOnlyList<bool> isAssisted) =>
+        isAssisted.Count > 0 && isAssisted[index];
 
     /// <summary>Whether what is sounding can be shared between two hands, each within its reach.</summary>
     private static bool TwoHandsCover(List<Note> sounding)

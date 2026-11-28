@@ -5,6 +5,9 @@ public static class GeneralMidi
     /// <summary>Channel 10 (index 9) is percussion in General MIDI, whatever program is selected.</summary>
     public const int PercussionChannel = 9;
 
+    /// <summary>The first General MIDI family contains the acoustic and electric keyboards.</summary>
+    public static bool IsPianoProgram(int program) => program is >= 0 and <= 7;
+
     private static readonly string[] _programs =
     [
         "Acoustic Grand Piano", "Bright Acoustic Piano", "Electric Grand Piano", "Honky-tonk Piano",

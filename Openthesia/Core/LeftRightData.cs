@@ -14,9 +14,16 @@ public class LeftRightData
     [XmlIgnore]
     public static List<int> S_Fingers = new();
 
+    /// <summary>Generated fingerings. A hand-written value in <see cref="S_Fingers"/> takes priority.</summary>
+    [XmlIgnore]
+    public static List<int> S_AutoFingers = new();
+
     [XmlArray("IsRightNote"), XmlArrayItem(typeof(bool))]
     public List<bool> IsRightNote = new();
 
     [XmlArray("Fingers"), XmlArrayItem(typeof(int))]
     public List<int> Fingers = new();
+
+    [XmlArray("AutoFingers"), XmlArrayItem(typeof(int))]
+    public List<int> AutoFingers = new();
 }

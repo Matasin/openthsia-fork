@@ -236,7 +236,7 @@ public class ScreenCanvas
     }
 
     private static bool IsBackingNote(int index) =>
-        !MidiChannels.IsPractice(MidiFileData.Notes[index].Channel);
+        MidiFileData.IsAssisted(index) || !MidiChannels.IsPractice(MidiFileData.Notes[index].Channel);
 
     private static bool IsNoteEnabled(int index)
     {
@@ -403,7 +403,9 @@ public class ScreenCanvas
         var notes = MidiFileData.Notes;
         foreach (Note note in notes)
         {
-            if (MidiChannels.IsMuted(note.Channel))
+            // Assisted notes are audible accompaniment, not a third hand the player needs to read.
+            if (!MidiChannels.ShouldShowNotes(note.Channel) ||
+                (MidiFileData.IsAssisted(index) && !IsEditMode))
             {
                 index++;
                 continue;
@@ -422,7 +424,8 @@ public class ScreenCanvas
 
             float py1;
             float py2;
-            if (UpDirection && !IsLearningMode && !IsEditMode)
+            bool isRising = UpDirection && !IsLearningMode && !IsEditMode;
+            if (isRising)
             {
                 py1 = PianoRenderer.P.Y + time * 100 - MidiPlayer.Timer;
                 py2 = PianoRenderer.P.Y + time * 100 + length * 100 - MidiPlayer.Timer;
@@ -590,6 +593,22 @@ public class ScreenCanvas
                 }
             }
 
+            var drawBounds = PlaybackNoteLayout.WithRetriggerGap(
+                py1,
+                py2,
+                isRising,
+                MidiFileData.HasRetriggerAtEnd(index));
+            py1 = drawBounds.Top;
+            py2 = drawBounds.Bottom;
+
+            bool showFingerNumber = ShowFingerings && MidiEditing.GetFinger(index) > 0;
+            float annotationOffset = ImGui.GetTextLineHeight() * 0.6f;
+            bool hasRoomForBothAnnotations = showFingerNumber && ShowTextNotes &&
+                py2 - py1 >= annotationOffset * 3;
+            bool showNoteText = ShowTextNotes && (!showFingerNumber || hasRoomForBothAnnotations);
+            float fingerCenterY = (py1 + py2) / 2 + (hasRoomForBothAnnotations ? annotationOffset : 0);
+            float noteTextOffset = hasRoomForBothAnnotations ? annotationOffset : 0;
+
             if (note.NoteName.ToString().EndsWith("Sharp"))
             {
                 if (CoreSettings.NeonFx)
@@ -626,14 +645,14 @@ public class ScreenCanvas
                       new(PianoRenderer.P.X + PianoRenderer.BlackNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width * 5 / 4, py2),
                       GetSharpColor(index), CoreSettings.NoteRoundness, ImDrawFlags.RoundCornersAll);
 
-                if (MidiEditing.GetFinger(index) > 0)
+                if (showFingerNumber)
                 {
                     DrawFingerLabel(drawList, index,
                         PianoRenderer.P.X + PianoRenderer.BlackNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width,
-                        py1, py2);
+                        fingerCenterY);
                 }
 
-                if (ShowTextNotes)
+                if (showNoteText)
                 {
                     ImGui.PushFont(FontController.Font16_Icon12);
                     string noteInfo = Drawings.GetNoteTextAs(TextType, note);
@@ -642,7 +661,7 @@ public class ScreenCanvas
                         noteInfo = noteInfo.Replace("Sharp", "#");
                     var textSize = ImGui.CalcTextSize(noteInfo) / 2;
                     var pos = new Vector2(PianoRenderer.P.X + PianoRenderer.BlackNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width - textSize.X + 1,
-                        py2 - length * 100 / 2 - textSize.Y);
+                        py2 - length * 100 / 2 - textSize.Y - noteTextOffset);
 
                     drawList.AddText(pos + new Vector2(1), ImGui.GetColorU32(new Vector4(0, 0, 0, 1)), noteInfo);
                     drawList.AddText(pos, ImGui.GetColorU32(Vector4.One), noteInfo);
@@ -685,19 +704,19 @@ public class ScreenCanvas
                     new(PianoRenderer.P.X + PianoRenderer.WhiteNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width, py2),
                     ImGui.GetColorU32(col), CoreSettings.NoteRoundness, ImDrawFlags.RoundCornersAll);
 
-                if (MidiEditing.GetFinger(index) > 0)
+                if (showFingerNumber)
                 {
                     DrawFingerLabel(drawList, index,
                         PianoRenderer.P.X + PianoRenderer.WhiteNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width / 2,
-                        py1, py2);
+                        fingerCenterY);
                 }
 
-                if (ShowTextNotes)
+                if (showNoteText)
                 {
                     ImGui.PushFont(FontController.Font16_Icon12);
                     string noteInfo = Drawings.GetNoteTextAs(TextType, note);
                     var pos = new Vector2(PianoRenderer.P.X + PianoRenderer.WhiteNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width / 2 - ImGui.CalcTextSize(noteInfo).X / 2,
-                        py2 - length * 100 / 2 - ImGui.CalcTextSize(noteInfo).Y / 2);
+                        py2 - length * 100 / 2 - ImGui.CalcTextSize(noteInfo).Y / 2 - noteTextOffset);
                     drawList.AddText(pos + new Vector2(1), ImGui.GetColorU32(new Vector4(0, 0, 0, 1)), noteInfo);
                     drawList.AddText(pos, ImGui.GetColorU32(Vector4.One), noteInfo);
                     ImGui.PopFont();
@@ -754,22 +773,6 @@ public class ScreenCanvas
 
     private static void GetPlaybackInputs()
     {
-        if (!IsLearningMode && !_isHoveringTextBtn)
-        {
-            if (ImGui.GetIO().MouseWheel < 0)
-            {
-                float speed = (float)(MidiPlayer.Speed - 0.25f);
-                float cValue = Math.Clamp(speed, 0.25f, 4);
-                MidiPlayer.Speed = cValue;
-            }
-            else if (ImGui.GetIO().MouseWheel > 0)
-            {
-                float speed = (float)(MidiPlayer.Speed + 0.25f);
-                float cValue = Math.Clamp(speed, 0.25f, 4);
-                MidiPlayer.Speed = cValue;
-            }
-        }
-
         var panButton = IsEditMode ? ImGuiMouseButton.Middle : ImGuiMouseButton.Right;
         if (ImGui.IsMouseHoveringRect(Vector2.Zero, new(ImGui.GetIO().DisplaySize.X, PianoRenderer.P.Y)) && ImGui.IsMouseDown(panButton))
         {
@@ -1230,7 +1233,7 @@ public class ScreenCanvas
             ImGui.SetCursorScreenPos(IconSlot(2));
             if (ImGui.Button(FontAwesome6.WandMagic, ImGuiUtils.FixedSize(new Vector2(50))))
             {
-                LeftRightData.S_IsRightNote = HandSplitter.Split(MidiFileData.Notes, MidiFileData.NoteTracks);
+                HandAssignments.ApplyAutoSplit();
                 MidiEditing.SaveData();
             }
             ImGui.PopFont();
@@ -1389,7 +1392,6 @@ public class ScreenCanvas
 
             if (IsLearningMode)
             {
-                DrawSectionControls();
                 DrawAccuracy();
             }
         }
@@ -1418,65 +1420,6 @@ public class ScreenCanvas
         DrawHoldStrictness();
     }
 
-    /// <summary>
-    /// Jumping between the detected sections and repeating one of them, which is what practising a
-    /// hard eight bars consists of.
-    /// </summary>
-    private static void DrawSectionControls()
-    {
-        var (number, count) = PracticeLoop.SectionNumberAt(MidiPlayer.Seconds);
-
-        ImGui.TextDisabled("section");
-
-        using (AutoFont icons = new(FontController.Font16_Icon12))
-        {
-            if (ImGui.Button(FontAwesome6.BackwardStep))
-            {
-                StartFrom(PracticeLoop.PreviousSectionStart(MidiPlayer.Seconds, PieceDuration));
-            }
-            Drawings.Tooltip("Back to the start of this section, or the one before it");
-
-            ImGui.SameLine();
-            ImGui.PushStyleColor(ImGuiCol.Button,
-                PracticeLoop.IsActive ? ThemeManager.RightHandCol * 0.8f : ImGuiTheme.Button);
-            if (ImGui.Button(FontAwesome6.Repeat))
-            {
-                ToggleSectionLoop();
-            }
-            ImGui.PopStyleColor();
-            Drawings.Tooltip("Repeat this section until it is clean");
-
-            ImGui.SameLine();
-            if (ImGui.Button(FontAwesome6.ForwardStep))
-            {
-                StartFrom(PracticeLoop.NextSectionStart(MidiPlayer.Seconds, PieceDuration));
-            }
-            Drawings.Tooltip("On to the next section");
-
-            ImGui.SameLine();
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextDisabled($"{number}/{count}");
-        }
-
-        ImGui.Checkbox("metronome", ref CoreSettings.Metronome);
-        Drawings.Tooltip("Click on the beat. A piece that waits for you keeps no tempo of its own.");
-
-        ImGui.Checkbox("count in", ref CoreSettings.CountIn);
-        Drawings.Tooltip("Count a bar in before a run or a repeat starts");
-    }
-
-    private static void ToggleSectionLoop()
-    {
-        if (PracticeLoop.IsActive)
-        {
-            PracticeLoop.Clear();
-            return;
-        }
-
-        PracticeLoop.LoopSectionAt(MidiPlayer.Seconds, PieceDuration);
-        StartFrom(PracticeLoop.StartSeconds);
-    }
-
     /// <summary>How much of a note has to be held before practice mode moves on.</summary>
     private static void DrawHoldStrictness()
     {
@@ -1489,12 +1432,12 @@ public class ScreenCanvas
     }
 
     /// <summary>How the run is going: notes struck when asked, against notes struck when not.</summary>
-    private static void DrawFingerLabel(ImDrawListPtr drawList, int index, float centerX, float py1, float py2)
+    private static void DrawFingerLabel(ImDrawListPtr drawList, int index, float centerX, float centerY)
     {
         string finger = MidiEditing.GetFinger(index).ToString();
         ImGui.PushFont(FontController.Font16_Icon12);
         var size = ImGui.CalcTextSize(finger);
-        var pos = new Vector2(centerX - size.X / 2, (py1 + py2) / 2 - size.Y / 2);
+        var pos = new Vector2(centerX - size.X / 2, centerY - size.Y / 2);
         drawList.AddText(pos + new Vector2(1), ImGui.GetColorU32(new Vector4(0, 0, 0, 1)), finger);
         drawList.AddText(pos, ImGui.GetColorU32(Vector4.One), finger);
         ImGui.PopFont();
@@ -1521,16 +1464,20 @@ public class ScreenCanvas
 
     private static void DrawAccuracy()
     {
-        ImGui.TextDisabled("accuracy");
         int total = PracticeStats.TotalNotes;
         float accuracy = PracticeStats.Accuracy;
         var barColor = accuracy >= 0.95f ? ThemeManager.RightHandCol
             : accuracy >= 0.8f ? new Vector4(0.95f, 0.75f, 0.2f, 1f)
             : ThemeManager.LeftHandCol;
 
+        string summary = total == 0 ? "no notes yet" : $"{accuracy * 100:0}% · {PracticeStats.WrongNotes} wrong";
+        ImGui.TextDisabled("accuracy");
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(ImGui.GetWindowContentRegionMax().X - ImGui.CalcTextSize(summary).X);
+        ImGui.TextColored(total == 0 ? Palette.Tertiary : Palette.Text, summary);
+
         ImGui.PushStyleColor(ImGuiCol.PlotHistogram, barColor);
-        ImGui.ProgressBar(total == 0 ? 0f : accuracy, new Vector2(-1, ImGuiUtils.FixedSize(new Vector2(22)).Y),
-            total == 0 ? "no notes yet" : $"{accuracy * 100:0}%  ·  {PracticeStats.WrongNotes} wrong");
+        ImGui.ProgressBar(total == 0 ? 0f : accuracy, new Vector2(-1, ImGuiUtils.FixedSize(new Vector2(8)).Y), string.Empty);
         ImGui.PopStyleColor();
         Drawings.Tooltip("Notes struck when Openthesia asked for them, against notes struck when it did not.\n" +
             "Stop banks the run and starts a new one.");
@@ -1565,7 +1512,7 @@ public class ScreenCanvas
                 ? $"{FontAwesome6.Sliders} All tracks"
                 : $"{FontAwesome6.Sliders} {audible}/{total} tracks";
 
-        if (!ImGui.BeginCombo("##Channels", label, ImGuiComboFlags.WidthFitPreview | ImGuiComboFlags.HeightLarge))
+        if (!ImGui.BeginCombo("##Channels", label, ImGuiComboFlags.HeightLarge))
             return;
 
         if (ImGui.BeginTable("Channel parts", 3, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.PadOuterX))
@@ -1584,12 +1531,12 @@ public class ScreenCanvas
                 ImGui.SameLine();
                 ImGui.TextDisabled($"{channel.NoteCount}");
 
-                // notes: the one part you are playing yourself
+                // notes: every part you are playing yourself
                 ImGui.TableSetColumnIndex(1);
                 bool isPractice = MidiChannels.IsPractice(channel.Channel);
-                if (ImGui.Checkbox($"##notes{channel.Channel}", ref isPractice) && isPractice)
+                if (ImGui.Checkbox($"##notes{channel.Channel}", ref isPractice))
                 {
-                    MidiChannels.SetPracticeChannel(channel.Channel);
+                    MidiChannels.SetPractice(channel.Channel, isPractice);
                     ReapplyAutoHandSplit();
                 }
 
@@ -1600,7 +1547,6 @@ public class ScreenCanvas
                 {
                     MidiChannels.SetMuted(channel.Channel, !isAudible);
                     IOHandle.ReleaseHeldNotes(); // a note sounding when its part goes quiet would hang
-                    ReapplyAutoHandSplit();
                 }
             }
 
@@ -1608,13 +1554,13 @@ public class ScreenCanvas
         }
 
         ImGui.Separator();
-        if (ImGui.SmallButton("Play all"))
+        if (ImGui.SmallButton("Unmute all"))
         {
             MidiChannels.UnmuteAll();
-            ReapplyAutoHandSplit();
         }
+        Drawings.Tooltip("Automatic audio only. Does not change notes.");
         ImGui.SameLine();
-        if (ImGui.SmallButton("Play none"))
+        if (ImGui.SmallButton("Mute all"))
         {
             foreach (var channel in MidiChannels.Channels)
             {
@@ -1622,20 +1568,21 @@ public class ScreenCanvas
             }
             IOHandle.ReleaseHeldNotes();
         }
+        Drawings.Tooltip("Automatic audio only. Does not change notes.");
 
         ImGui.EndCombo();
     }
 
     /// <summary>
-    /// Silencing the drums or the bass changes which voices are left, so the guessed hands are
-    /// worth redoing. Hands the user saved themselves are never touched.
+    /// Changing the selected parts changes which voices belong to the player, so the guessed hands
+    /// are worth redoing. Hands the user saved themselves are never touched.
     /// </summary>
     private static void ReapplyAutoHandSplit()
     {
         if (!CoreSettings.AutoHandSplit || MidiEditing.HasSavedData())
             return;
 
-        LeftRightData.S_IsRightNote = HandSplitter.Split(MidiFileData.Notes, MidiFileData.NoteTracks);
+        HandAssignments.ApplyAutoSplit();
     }
 
     private static void DrawHandToggleButtons()

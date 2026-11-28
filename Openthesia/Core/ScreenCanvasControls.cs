@@ -7,11 +7,13 @@ public static class ScreenCanvasControls
 {
     private static bool _upDirection;
     private static bool _showTextNotes;
+    private static bool _showFingerings = true;
     private static bool _isLearningMode;
     private static bool _isEditMode;
 
     public static bool UpDirection => _upDirection;
     public static bool ShowTextNotes => _showTextNotes;
+    public static bool ShowFingerings => _showFingerings;
     public static bool IsLearningMode => _isLearningMode;
     public static bool IsEditMode => _isEditMode;
     private static bool _leftHandActive = true;
@@ -50,6 +52,11 @@ public static class ScreenCanvasControls
     public static void SetTextNotes(bool onoff)
     {
         _showTextNotes = onoff;
+    }
+
+    public static void SetShowFingerings(bool onoff)
+    {
+        _showFingerings = onoff;
     }
 
     public static void SetFallSpeed(FallSpeeds speed)
