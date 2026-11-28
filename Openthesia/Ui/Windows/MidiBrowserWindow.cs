@@ -194,10 +194,13 @@ public class MidiBrowserWindow : ImGuiWindow
         using (AutoFont _ = new(FontController.Font16_Icon12))
         {
             // The folder's own name is what tells two folders apart; the full path is on hover.
-            foreach (var folder in MidiPathsManager.MidiPaths)
+            var folders = MidiPathsManager.MidiPaths;
+            var labels = ScreenText.FolderLabels(folders, _homeFolder);
+            for (int index = 0; index < folders.Count; index++)
             {
+                string folder = folders[index];
                 var at = new Vector2(origin.X + padding.X + U(14), y);
-                Cards.Text(at, $"{FontAwesome6.Folder}   {Trim(ScreenText.FolderName(folder), rowWidth - U(40))}",
+                Cards.Text(at, $"{FontAwesome6.Folder}   {Trim(labels[index], rowWidth - U(40))}",
                     Palette.Secondary);
 
                 if (ImGui.IsMouseHoveringRect(at - new Vector2(U(4)), at + new Vector2(rowWidth, U(26))))
