@@ -39,6 +39,23 @@ public class SettingsWindowTests
     }
 
     [Fact]
+    public void Silence_notice_without_engine_or_fonts_asks_for_a_folder_with_an_sf2_file()
+    {
+        string? notice = SettingsWindow.SilenceNotice(SoundEngine.None, soundFontCount: 0, hasOutputDevice: false);
+
+        Assert.Contains("Choose SoundFonts above and add a folder with an .sf2 file", notice);
+    }
+
+    [Fact]
+    public void Silence_notice_without_engine_but_with_fonts_only_asks_for_the_engine()
+    {
+        string? notice = SettingsWindow.SilenceNotice(SoundEngine.None, soundFontCount: 2, hasOutputDevice: false);
+
+        Assert.Contains("Choose SoundFonts above", notice);
+        Assert.DoesNotContain(".sf2", notice);
+    }
+
+    [Fact]
     public void Silence_notice_shows_when_sound_fonts_engine_has_no_fonts()
     {
         string? notice = SettingsWindow.SilenceNotice(SoundEngine.SoundFonts, soundFontCount: 0, hasOutputDevice: false);
@@ -75,15 +92,16 @@ public class SettingsWindowTests
     }
 
     [Theory]
-    [InlineData("/Users/me/Music/Pieces", "/Users/me", "Pieces", "~/Music")]
-    [InlineData("/Users/me/Music/Pieces/", "/Users/me", "Pieces", "~/Music")]
-    [InlineData("/Volumes/Disk/midi", "/Users/me", "midi", "/Volumes/Disk")]
-    public void Folder_shows_name_first_and_parent_second(string path, string home, string name, string parent)
+    [InlineData("/Users/me/Music/Pieces", "/Users/me", "Pieces", "~/Music/Pieces")]
+    [InlineData("/Users/me/Music/Pieces/", "/Users/me", "Pieces", "~/Music/Pieces")]
+    [InlineData("/Users/me/Downloads", "/Users/me", "Downloads", "~/Downloads")]
+    [InlineData("/Volumes/Disk/midi", "/Users/me", "midi", "/Volumes/Disk/midi")]
+    public void Folder_shows_name_first_and_full_path_second(string path, string home, string name, string location)
     {
-        var parts = SettingsWindow.FolderParts(path, home);
+        var lines = SettingsWindow.FolderLines(path, home);
 
-        Assert.Equal(name, parts.Name);
-        Assert.Equal(parent, parts.Parent);
+        Assert.Equal(name, lines.Name);
+        Assert.Equal(location, lines.Location);
     }
 
     [Fact]
@@ -187,5 +205,76 @@ public class SettingsWindowTests
         Assert.Equal(
             new[] { "Note glow", "Coloured key presses", "Velocity as note opacity", "Animated background", "FPS counter" },
             SettingsWindow.EffectLabels);
+    }
+
+    [Theory]
+    [InlineData(1460f, 1f, true)]
+    [InlineData(1008f, 1f, true)]
+    [InlineData(976f, 1f, false)]
+    [InlineData(1460f, 2f, false)]
+    public void Look_puts_groups_side_by_side_only_when_two_480_columns_fit(float available, float scale, bool expected)
+    {
+        Assert.Equal(expected, SettingsWindow.IsTwoColumn(available, scale));
+    }
+
+    [Fact]
+    public void Preview_notes_never_cover_each_other()
+    {
+        static (float Left, float Right) Span(SettingsWindow.PreviewNote note) =>
+            note.IsBlack ? (note.WhiteKey + 0.75f, note.WhiteKey + 1.25f) : (note.WhiteKey, note.WhiteKey + 1f);
+
+        var notes = SettingsWindow.PreviewNotes;
+        for (int a = 0; a < notes.Length; a++)
+        {
+            for (int b = a + 1; b < notes.Length; b++)
+            {
+                var (aLeft, aRight) = Span(notes[a]);
+                var (bLeft, bRight) = Span(notes[b]);
+                bool sideBySide = aRight <= bLeft || bRight <= aLeft;
+                bool oneAfterOther = notes[a].Start + notes[a].Length <= notes[b].Start
+                    || notes[b].Start + notes[b].Length <= notes[a].Start;
+
+                Assert.True(sideBySide || oneAfterOther, $"{notes[a].Name}{notes[a].Octave} covers {notes[b].Name}{notes[b].Octave}");
+            }
+        }
+    }
+
+    [Fact]
+    public void Preview_notes_are_tall_enough_to_hold_their_badge()
+    {
+        Assert.All(SettingsWindow.PreviewNotes,
+            note => Assert.True(note.Length * SettingsWindow.PreviewFallHeight >= 26, $"{note.Name}{note.Octave} is too short"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Finger_badge_is_at_least_16_points(bool isBlack)
+    {
+        Assert.True(SettingsWindow.FingerBadgeDiameter(isBlack, scale: 1) >= 16);
+    }
+
+    [Theory]
+    [InlineData(0f, 100f, true)]
+    [InlineData(99.5f, 100f, false)]
+    [InlineData(0f, 0f, false)]
+    public void Scroll_fade_shows_only_while_more_lies_below(float scrollY, float scrollMaxY, bool expected)
+    {
+        Assert.Equal(expected, SettingsWindow.ShouldShowScrollFade(scrollY, scrollMaxY));
+    }
+
+    [Fact]
+    public void Interface_scale_reads_with_a_point_in_every_locale()
+    {
+        var previous = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("pl-PL");
+        try
+        {
+            Assert.Equal("1.25x", SettingsWindow.ScaleText(1.25f));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = previous;
+        }
     }
 }
