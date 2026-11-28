@@ -332,6 +332,21 @@ public class FingeringPassagesTests
     }
 
     [Fact]
+    public void Plays_the_real_bar_50_cadence_without_one_finger_on_two_legato_keys()
+    {
+        // Children (Long), left hand bars 34-51 as in the file: the cadence of bar 34 comes back in bar 50, where
+        // F5 is doubled and held over bars 49-50 and D#5 is doubled and repeated. Bar 50 was G#4:3 C5:3 D#5:2.
+        var notes = ChildrenLeftBars34To51;
+        int lastC5 = notes.FindLastIndex(note => note.NoteNumber == 72);
+
+        var fingers = FingeringAssignments.Assign(notes, Enumerable.Repeat(false, notes.Count).ToList(),
+            ticksPerQuarterNote: 120);
+
+        Assert.Equal(68, notes[lastC5 - 1].NoteNumber);
+        Assert.NotEqual(fingers[lastC5 - 1], fingers[lastC5]);
+    }
+
+    [Fact]
     public void Keeps_the_last_cell_of_a_left_hand_16th_loop_on_4_3_2_before_a_long_note()
     {
         // Children (Long), left hand bar 50 (120 ticks per quarter scaled by 4): was G4:4 G#4:3 C5:3, D#5:2.
@@ -364,6 +379,10 @@ public class FingeringPassagesTests
             [5] = "434512123451321|55421515421|123123412312345|543214321321321|13513511351351|15123135",
             [6] = "434512123451321|55421515421|123123412312345|543214321321321|13513511351351|15123135|" +
                   "1515151515123524123515312512413|51312551312135513131351522135221452211312515312135",
+            [7] = "434512123451321|55421515421|123123412312345|543214321321321|13513511351351|15123135|" +
+                  "1515151515123524123515312512413|51312551312135513131351522135221452211312515312135|" +
+                  "54315431222222222333355555535555555555453434343434343122222222233333333133333333355432511432" +
+                  "5143251432514325143251432222222",
         };
 
         Assert.True(snapshots.ContainsKey(FingeringAssignments.Version),
@@ -393,7 +412,8 @@ public class FingeringPassagesTests
         arpeggio.AddRange(new[] { 67, 71, 74, 79, 83, 86 }.Select((pitch, i) => N(pitch, 480 + i * 160, 159)));
         return $"{string.Join("", Right(chorus))}|{string.Join("", Left(bass))}|{string.Join("", Right(scale))}|" +
                $"{string.Join("", Left(scale))}|{string.Join("", Right(ostinato))}|{string.Join("", Right(arpeggio))}" +
-               $"|{Joined(SadnessEasyRightBars47To50, true, 96)}|{Joined(SadnessHardLeftBars9To14, false, 192)}";
+               $"|{Joined(SadnessEasyRightBars47To50, true, 96)}|{Joined(SadnessHardLeftBars9To14, false, 192)}" +
+               $"|{Joined(ChildrenLeftBars34To51, false, 120)}";
     }
 
     private static string Joined(List<Note> notes, bool isRightHand, int ticksPerQuarterNote) => string.Join("",
@@ -428,6 +448,30 @@ public class FingeringPassagesTests
             (59, 3264, 94), (64, 3360, 190), (59, 3552, 94), (52, 3648, 94), (47, 3744, 94), (36, 3840, 94),
             (48, 3840, 94), (55, 3936, 94), (60, 4032, 94), (64, 4032, 94), (62, 4128, 190), (60, 4320, 94),
             (52, 4416, 94), (48, 4512, 94));
+
+    /// <summary>Children (Long), left hand bars 34-51, 120 ticks per quarter (bar 34 starts at 0).</summary>
+    private static readonly List<Note> ChildrenLeftBars34To51 = Real(
+        (65, 0, 30), (67, 27, 30), (68, 59, 30), (72, 89, 30), (65, 120, 30), (67, 147, 30), (68, 179, 30),
+        (72, 209, 30), (75, 419, 780), (75, 419, 60), (75, 539, 60), (75, 659, 60), (75, 779, 60),
+        (75, 899, 60), (75, 1019, 60), (75, 1139, 60), (75, 1259, 60), (72, 1410, 30), (72, 1469, 30),
+        (72, 1559, 120), (72, 1561, 60), (68, 1619, 300), (68, 1619, 60), (68, 1739, 60), (68, 1859, 60),
+        (67, 1980, 180), (67, 2099, 120), (68, 2159, 120), (65, 2336, 780), (65, 2339, 60), (65, 2459, 60),
+        (65, 2579, 60), (65, 2699, 60), (65, 2819, 60), (65, 2939, 60), (65, 3059, 60), (65, 3179, 60),
+        (65, 3239, 30), (67, 3269, 30), (65, 3299, 60), (68, 3299, 30), (67, 3389, 30), (68, 3419, 30),
+        (67, 3509, 30), (68, 3539, 30), (67, 3629, 30), (68, 3659, 30), (67, 3749, 30), (68, 3779, 30),
+        (67, 3869, 30), (68, 3899, 30), (67, 3989, 30), (68, 4019, 30), (72, 4049, 30), (75, 4259, 780),
+        (75, 4259, 60), (75, 4379, 60), (75, 4499, 60), (75, 4619, 60), (75, 4739, 60), (75, 4859, 60),
+        (75, 4979, 60), (75, 5099, 60), (72, 5217, 780), (72, 5219, 60), (72, 5339, 60), (72, 5459, 60),
+        (72, 5579, 60), (72, 5699, 60), (72, 5819, 60), (72, 5939, 60), (72, 6059, 60), (68, 6179, 60),
+        (68, 6182, 780), (68, 6299, 60), (68, 6419, 60), (68, 6539, 60), (68, 6659, 60), (68, 6779, 60),
+        (68, 6899, 60), (68, 7019, 60), (65, 7079, 30), (65, 7079, 60), (67, 7107, 30), (68, 7139, 30),
+        (72, 7169, 30), (65, 7199, 30), (77, 7199, 720), (77, 7199, 120), (67, 7227, 30), (68, 7259, 30),
+        (72, 7289, 30), (65, 7319, 30), (77, 7319, 120), (67, 7347, 30), (68, 7379, 30), (72, 7409, 30),
+        (65, 7439, 30), (77, 7439, 120), (67, 7467, 30), (68, 7499, 30), (72, 7529, 30), (65, 7559, 30),
+        (77, 7559, 120), (67, 7587, 30), (68, 7619, 30), (72, 7649, 30), (65, 7679, 30), (77, 7679, 120),
+        (67, 7707, 30), (68, 7739, 30), (72, 7769, 30), (65, 7799, 30), (77, 7799, 120), (67, 7827, 30),
+        (68, 7859, 30), (72, 7889, 30), (75, 8099, 780), (75, 8099, 60), (75, 8219, 60), (75, 8339, 60),
+        (75, 8459, 60), (75, 8579, 60));
 
     /// <summary>Notes copied from a real file: (pitch, start, length) in that file's own ticks.</summary>
     private static List<Note> Real(params (int Pitch, long Start, long Length)[] notes) =>

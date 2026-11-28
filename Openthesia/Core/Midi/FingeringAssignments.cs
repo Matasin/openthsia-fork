@@ -13,7 +13,7 @@ namespace Openthesia.Core.Midi;
 public static class FingeringAssignments
 {
     /// <summary>Raised whenever the suggestions change, so fingerings saved by an older version are redone.</summary>
-    public const int Version = 6;
+    public const int Version = 7;
 
     private const int MaxFinger = 5;
 
@@ -665,7 +665,8 @@ public static class FingeringAssignments
                 return ThumbHopCost;
             }
 
-            bool breaksLegato = discount == 0 && !isChordMove && distance <= SameFingerReach;
+            // After a rest there is no legato to break: the finger only has to move.
+            bool breaksLegato = !isReleased && !isChordMove && distance <= SameFingerReach;
             double sameFinger = isLegato ? LegatoSameFingerCost : SameFingerCost;
             return (breaksLegato ? sameFinger : ShiftCost) - discount;
         }
