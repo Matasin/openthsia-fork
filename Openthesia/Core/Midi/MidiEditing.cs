@@ -25,14 +25,16 @@ public static class MidiEditing
     /// Ends a hand edit (a click or a drag): the suggestions are redone for the new hands. Cheap when
     /// nothing changed, so a held click may commit every frame.
     /// </summary>
-    public static void CommitHandEdits()
+    /// <returns>Whether there was a hand change to commit, so the caller saves only then.</returns>
+    public static bool CommitHandEdits()
     {
         if (!_hasUncommittedHandEdits)
         {
-            return;
+            return false;
         }
 
         GenerateAutoFingerings();
+        return true;
     }
 
     public static void SetFinger(int noteIndex, int finger)

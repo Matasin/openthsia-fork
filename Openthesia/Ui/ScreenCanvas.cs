@@ -527,6 +527,12 @@ public class ScreenCanvas
                         _isRectMode = false;
                     }
 
+                    if ((ImGui.IsMouseReleased(ImGuiMouseButton.Left) || ImGui.IsMouseReleased(ImGuiMouseButton.Right))
+                        && MidiEditing.CommitHandEdits())
+                    {
+                        MidiEditing.SaveData();
+                    }
+
                     if (note.NoteName.ToString().EndsWith("Sharp"))
                     {
                         if (ImGui.IsMouseHoveringRect(new(PianoRenderer.P.X + PianoRenderer.BlackNoteToKey.GetValueOrDefault(note.NoteNumber, 0) * PianoRenderer.Width + PianoRenderer.Width * 3 / 4, py1),
@@ -543,17 +549,13 @@ public class ScreenCanvas
 
                             if (ImGui.IsMouseDown(ImGuiMouseButton.Left) && !_isRectMode)
                             {
-                                // set left
+                                // set left; committed once on release, so a drag across notes searches once
                                 MidiEditing.SetRightHand(index, false);
-                                MidiEditing.CommitHandEdits();
-                                MidiEditing.SaveData();
                             }
                             else if (ImGui.IsMouseDown(ImGuiMouseButton.Right) && !_isRectMode)
                             {
-                                // set right
+                                // set right; committed once on release, so a drag across notes searches once
                                 MidiEditing.SetRightHand(index, true);
-                                MidiEditing.CommitHandEdits();
-                                MidiEditing.SaveData();
                             }
                         }
                     }
@@ -573,17 +575,13 @@ public class ScreenCanvas
 
                             if (ImGui.IsMouseDown(ImGuiMouseButton.Left) && !_isRectMode)
                             {
-                                // set left
+                                // set left; committed once on release, so a drag across notes searches once
                                 MidiEditing.SetRightHand(index, false);
-                                MidiEditing.CommitHandEdits();
-                                MidiEditing.SaveData();
                             }
                             else if (ImGui.IsMouseDown(ImGuiMouseButton.Right) && !_isRectMode)
                             {
-                                // set right
+                                // set right; committed once on release, so a drag across notes searches once
                                 MidiEditing.SetRightHand(index, true);
-                                MidiEditing.CommitHandEdits();
-                                MidiEditing.SaveData();
                             }
                         }
                     }

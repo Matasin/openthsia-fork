@@ -160,6 +160,24 @@ public class MidiEditingFingeringTests
         Assert.Equal([4, 4, 4], LeftRightData.S_AutoFingers);
     }
 
+    [Fact]
+    public void A_drag_across_notes_redoes_the_suggestions_once_on_release()
+    {
+        // The plain-click drag edits one note per frame; only the release may pay for the search.
+        SetPiece(60, 62, 64, 65);
+        LeftRightData.S_AutoFingers = [4, 4, 4, 4];
+
+        MidiEditing.SetRightHand(2, false);
+        MidiEditing.SetRightHand(3, false);
+        Assert.Equal([4, 4, 4, 4], LeftRightData.S_AutoFingers);
+
+        Assert.True(MidiEditing.CommitHandEdits());
+        Assert.False(MidiEditing.CommitHandEdits());
+        var expected = FingeringAssignments.Assign(MidiFileData.Notes, [true, true, false, false],
+            ticksPerQuarterNote: MidiBuilder.TicksPerQuarterNote);
+        Assert.Equal(expected, LeftRightData.S_AutoFingers);
+    }
+
     private static void SetPiece(params int[] pitches) =>
         SetNotes(pitches
             .Select((pitch, index) => MidiBuilder.Note(pitch, index * MidiBuilder.TicksPerQuarterNote, channel: PianoChannel))
