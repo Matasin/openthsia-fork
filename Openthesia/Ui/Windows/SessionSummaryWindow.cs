@@ -134,9 +134,10 @@ public class SessionSummaryWindow : ImGuiWindow
         float room = _io.DisplaySize.Y - U(56) - actionsHeight - gap - y;
 
         // Both columns hug their content; the actions follow whichever ends lower.
-        float sectionsHeight = DrawSections(run, new Vector2(left, y), new Vector2(sectionsWidth, room));
+        // The two columns end on one line: the sections card stretches to the right column's height.
         float rightHeight = DrawRightColumn(new Vector2(left + sectionsWidth + gap, y),
             new Vector2(width - sectionsWidth - gap, room));
+        float sectionsHeight = DrawSections(run, new Vector2(left, y), new Vector2(sectionsWidth, room), rightHeight);
 
         DrawActions(new Vector2(left, y + MathF.Max(sectionsHeight, rightHeight) + gap), width, actionsHeight);
     }
@@ -144,7 +145,7 @@ public class SessionSummaryWindow : ImGuiWindow
     private void DrawHeadline(Vector2 origin, float width)
     {
         string runs = _runsToday == 1 ? "1 RUN" : $"{_runsToday} RUNS";
-        Cards.Label(origin, $"session ended · {_minutesToday:0} minutes · {runs}");
+        Cards.Label(origin, $"session ended · {ScreenText.MinutesShown(_minutesToday)} minutes · {runs}");
 
         using (AutoFont title = new(FontController.GetFontOfSize(48)))
         {
@@ -347,12 +348,12 @@ public class SessionSummaryWindow : ImGuiWindow
     }
 
     /// <summary>One row per section, the card as tall as its rows. Returns the height drawn.</summary>
-    private float DrawSections(RunRecord run, Vector2 origin, Vector2 room)
+    private float DrawSections(RunRecord run, Vector2 origin, Vector2 room, float minimumHeight)
     {
         var padding = new Vector2(U(30), U(26));
         float rowHeight = U(34);
         int rows = Math.Max(1, Math.Min(run.Sections.Count, (int)((room.Y - U(60) - padding.Y) / rowHeight)));
-        var size = new Vector2(room.X, U(60) + rows * rowHeight + padding.Y - U(8));
+        var size = new Vector2(room.X, MathF.Max(minimumHeight, U(60) + rows * rowHeight + padding.Y - U(8)));
 
         Cards.Panel(origin, size);
         Cards.Label(origin + padding, "by section");
@@ -441,7 +442,7 @@ public class SessionSummaryWindow : ImGuiWindow
 
         using (AutoFont figure = new(FontController.GetFontOfSize(48)))
         {
-            Cards.Text(origin + padding + new Vector2(0, U(24)), $"{_minutesToday:0}",
+            Cards.Text(origin + padding + new Vector2(0, U(24)), $"{ScreenText.MinutesShown(_minutesToday)}",
                 met ? Palette.Clean : Palette.Text);
         }
 
