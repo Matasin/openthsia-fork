@@ -1,116 +1,115 @@
 <p align="center">
- <img src="https://i.imgur.com/aN1rSmB.png" width="300" height="300" />
+ <img src="https://i.imgur.com/aN1rSmB.png" width="200" height="200" />
 </p>
 
-# Openthesia [![Github All Releases](https://img.shields.io/github/v/release/ImAxel0/Openthesia?&style=for-the-badge)]() [![Github All Releases](https://img.shields.io/github/downloads/ImAxel0/Openthesia/total.svg?&color=31CB15&style=for-the-badge)]()
+# Openthesia (macOS fork)
 
-### ...is a customizable midi visualization software with similar features to Synthesia
+A fork of [ImAxel0/Openthesia](https://github.com/ImAxel0/Openthesia), a MIDI visualizer for piano in the style of Synthesia. This fork adds a native **macOS (Apple Silicon)** build and turns the app into a practice tool. It scores every bar, finds the weak spots, suggests fingerings and tracks progress over days.
 
----
+![Practice mode: falling notes with finger numbers, the section ribbon and the run panel](docs/screenshots/practice.png)
 
-### :star2: If you really enjoy the app consider starring the repo :star2:
+## What the fork adds
 
-:orange_book: [Documentation](https://openthesia.pages.dev/documentation) :orange_book:
+### Practice
 
-## What can it do :question:
+- **Practice, Listen and Arrange** for each piece, with start point, starting tempo and hands chosen before you start.
+- **Learning mode** waits for the right key. It answers repeated and doubled notes, ignores keys held down in advance, and asks you to hold long notes for a set share of their length.
+- **Sections** are found automatically and shown as a ribbon (A, B, C…). Each section is graded clean, rough or new.
+- **Section repeat** loops one part with a count-in and a metronome.
+- **Session summary** shows accuracy bar by bar and section by section, and lists the worst bars.
+- **Drill weak spots** repeats the four bars that went wrong, then moves to the next weak spot.
+- **Progress** is kept per piece: dated runs, a best run, a practice streak and a daily goal on the home screen.
 
-Openthesia includes two main modes, **Midi playback** and **Play mode**.
+### Hands and fingering
 
-In the Midi playback mode you can select a midi file to play and choose between just visualizing and listening the note blocks or play along with it.
-When playing along the playback will wait for the right note input before going to the next note.
-In the Play mode you can visualize midi inputs as rising note blocks and also record them to later export the recording as a midi file.
+- **Automatic hand split** follows the hands through the piece and splits each instrument on its own. It handles wide and pedalled chords, and plays notes that need a third hand as audible assist.
+- **Finger suggestions** come from a cost-based search for each hand. They keep the hand position, respect manual fingers, and keep the thumb off black keys.
+- **Arrange** lets you correct which hand plays what and set fingers. Edits are saved per file.
+- **Pedal-baked holds** are shortened to what a hand can keep, so a piece never asks for a third hand.
+- **Piano part extraction** colours one part and waits for it. The other parts play as backing.
 
-## Features :star:
+### App
 
-- **Fully customizable**: change background and note blocks color, turn on notes glowing effect
-- **Midi playback**: play and visualize midi files at different speeds, tempo and notes direction
-- **Learning mode**: wait for the right key input before going to the next note
-- **Practice a section**: repeat one part of a piece until it is clean, with a count-in and a metronome
-- **Session summary**: what a run was actually like — accuracy bar by bar, section by section, and the worst bars
-- **Drill weak spots**: repeat the four bars that went wrong, then step to the next one
-- **Progress that persists**: dated runs per piece, a practice streak and a daily goal on the home screen
-- **Play mode**: visualize midi input realtime and record it to export it as a midi file
-- **Hands separation**: differentiate between left and right hand with colors
-- **Pedal-baked holds**: a note a transcription holds down because the pedal did is shortened to what a hand can keep, so a piece never asks for a third one
-- **SoundFonts support**: built-in and external sounds support through .sf2 files
-- **Video recording**: capture video of your MIDI playbacks or performances and export them directly.
-- **Plugins support**: use your favorite VST2 instruments and audio effects directly inside Openthesia!
+- New home screen, library with folders and progress filters, and a settings window with a live preview.
+- Interface scale, readable secondary text and colourblind-safe hand colours.
+- Each MIDI channel plays on its own synthesizer channel. Channels can be muted.
+- The library scans only Downloads by default, so macOS does not ask for access to other folders.
 
-## What operating systems does it support? :desktop_computer:
+Upstream features stay: MIDI playback at any speed, Free play with recording to MIDI, SoundFonts (`.sf2`), colours and glow effects. On Windows, video recording and VST2 plugins also stay.
 
-Openthesia is officially supported on **Windows**.
+## Screenshots
 
-However, it appears to be working almost flawlessly on **Linux** using [**Wine**](https://www.winehq.org/)!
-If you're a Linux user and willing to experiment, you may still enjoy the full experience, just keep in mind that it's not officially supported or tested.
+Rendered headless with `tools/rendercheck` at 1440 × 900. Progress, streak and scores are demo data.
 
-There is also a native **macOS (Apple Silicon)** build: rendering goes through Metal and MIDI
-through CoreMIDI. Video recording and VST2 plugins have no macOS counterpart and are left out
-of that build.
+| Home | Piece setup |
+| --- | --- |
+| ![Home screen with today's goal, streak and weak spots](docs/screenshots/home.png) | ![Piece setup with Practice, Listen and Arrange](docs/screenshots/piece-setup.png) |
+| **Session summary** | **Settings: Look** |
+| ![Session summary with accuracy per bar and per section](docs/screenshots/summary.png) | ![Look settings with a live preview of note blocks and finger numbers](docs/screenshots/settings-look.png) |
 
-| Feature       | Windows | Linux (wine) | macOS (arm64) |
-| ---           | ---     | ---          | ---           |
-| MIDI Playback | ✅      | ✅          | ✅            |
-| MIDI Input/Output Devices | ✅ | ✅ | ✅        |
-| SoundFonts    | ✅      | ✅          | ✅            |
-| Video Recording | ✅    | ✖️           | ✖️            |
-| VST Plugins   | ✅      | ✅ (may need further testing) | ✖️ |
+## Platforms
 
-## Installation :arrow_down:
+| Feature | Windows | Linux (Wine) | macOS (arm64) |
+| --- | --- | --- | --- |
+| MIDI playback and practice | ✅ | ✅ | ✅ |
+| MIDI input/output devices | ✅ | ✅ | ✅ (CoreMIDI) |
+| SoundFonts | ✅ | ✅ | ✅ |
+| Video recording | ✅ | ✖️ | ✖️ |
+| VST2 plugins | ✅ | ✅ (not well tested) | ✖️ |
 
-Download the latest setup from the [releases](https://github.com/ImAxel0/Openthesia/releases) section and install the program.
+The macOS build renders through Metal and plays sound through SDL2. Windows keeps `net6.0` and all its packages; Windows-only code is behind `#if OT_WINDOWS`. The fork is developed and tested on macOS. CI also builds and tests on Windows. Linux under Wine is not tested.
 
----
+Details of the port and its limits are in [MACOS-PORT-REPORT.md](MACOS-PORT-REPORT.md).
 
-## Building from Source :wrench:
-1. Install [NET6 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/6.0) if not already installed
-2. Clone the repository and build the project with your favorite IDE or tool
-3. If using SoundFonts, run the program once to create the `SoundFonts` folder inside the program build directory then place your .sf2 files under it
+## Building
 
 ### macOS (Apple Silicon)
 
 ```sh
 brew install dotnet cmake
-xcodebuild -downloadComponent MetalToolchain   # needed to compile the Metal shaders
-./build-macos.sh                               # produces build/macos/Openthesia.app
+xcodebuild -downloadComponent MetalToolchain   # compiles the Metal shaders
+./build-macos.sh --install                     # builds and replaces /Applications/Openthesia.app
 ```
 
-The script publishes a self-contained `osx-arm64` build, builds an arm64 SDL2 (the one shipped in
-`Veldrid.SDL2` is x86_64 only), compiles the ImGui Metal shaders, assembles the bundle and ad-hoc
-signs it.
+The script publishes a self-contained `osx-arm64` build. It also builds an arm64 SDL2 (the one in `Veldrid.SDL2` is x86_64 only), compiles the ImGui Metal shaders, assembles the bundle and signs it ad hoc. `--install` copies the bundle to `/Applications` and refreshes Launch Services, so Spotlight opens the new build.
 
-Drop your `.sf2` files into `Openthesia.app/Contents/MacOS/SoundFonts` to get sound; the folder is
-created on first run. A midi file can also be passed on the command line:
+Put `.sf2` files in `Openthesia.app/Contents/MacOS/SoundFonts` to get sound. The folder is created on first run. To open a MIDI file at start:
 
 ```sh
-open -a /path/to/Openthesia.app --args ~/Music/song.mid
+open -a Openthesia --args ~/Music/song.mid
 ```
 
----
+### Windows
 
-# Gallery
+1. Install the [.NET 6 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/6.0).
+2. Build `Openthesia/Openthesia.csproj` with your IDE or `dotnet build`.
+3. For SoundFonts, run the app once to create the `SoundFonts` folder next to the build, then put your `.sf2` files in it.
 
-![openthesia_home](https://github.com/ImAxel0/Openthesia/assets/124681710/bf9d0fc8-55a9-4583-9514-da29bd5159dd)
+A ready-made Windows installer of the original app is in the [upstream releases](https://github.com/ImAxel0/Openthesia/releases). This fork has no releases.
 
-![playback](https://github.com/ImAxel0/Openthesia/assets/124681710/bfccfaac-cb8f-4ffc-87ac-23c0ced6b0e8)
+## Tests
 
-![openthesia_playmode](https://github.com/ImAxel0/Openthesia/assets/124681710/915717df-796a-4697-904a-8582321f3de6)
+```sh
+dotnet test tests/Openthesia.Tests/Openthesia.Tests.csproj -c Release
+```
 
-![openthesia_settings](https://github.com/ImAxel0/Openthesia/assets/124681710/7e8afe03-764c-4ff1-af9d-2337b03edd23)
+The tests cover practice gating, hand splitting, fingering, sections, weak spots, the session summary and settings. `tools/` holds headless checks: `rendercheck` renders the real UI into PNGs (the screenshots above come from it), and `midicheck`, `audiocheck`, `soundcheck` and `keycheck` check MIDI, audio and input.
 
 ## SoundFonts credits
 
-https://freepats.zenvoid.org/
+From https://freepats.zenvoid.org/
 
-- **Upright Piano KW** licensed under [Creative Commons CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
-- **YDP Grand Piano** licensed under [Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/)
-- **Salamander Grand Piano** licensed under [Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/)
-- **Old Piano FB** licensed under [Creative Commons CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- **Upright Piano KW**: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- **YDP Grand Piano**: [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
+- **Salamander Grand Piano**: [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
+- **Old Piano FB**: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 
 ## Thanks to
 
+- [ImAxel0](https://github.com/ImAxel0) for the original Openthesia
 - [DryWetMidi](https://melanchall.github.io/drywetmidi/index.html)
 - [NAudio](https://github.com/naudio/NAudio)
 - [MeltySynth](https://github.com/sinshu/meltysynth)
 - [VST.NET](https://github.com/obiwanjacobi/vst.net)
 - [Dear ImGui](https://github.com/ocornut/imgui) & [ImGui.NET](https://github.com/ImGuiNET/ImGui.NET)
-# openthsia-fork
+- [Veldrid](https://github.com/veldrid/veldrid) and [SDL2](https://www.libsdl.org/)
